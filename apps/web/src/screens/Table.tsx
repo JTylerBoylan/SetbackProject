@@ -142,6 +142,7 @@ export function Table({ room }: { room: RoomView }) {
                 key={card}
                 card={card}
                 className="anim-deal"
+                interactive
                 style={{ animationDelay: `${i * 45}ms` }}
                 size={g.hand.length > 6 ? 'handSmall' : 'hand'}
                 dim={dim}

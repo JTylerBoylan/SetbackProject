@@ -20,6 +20,11 @@ interface Props {
   marked?: boolean;
   highlight?: boolean;
   onClick?: () => void;
+  /**
+   * Always render as a button (disabled while there's no onClick). Keeps the element stable
+   * when a card becomes tappable, so its entrance animation doesn't replay.
+   */
+  interactive?: boolean;
   className?: string;
   style?: React.CSSProperties;
 }
@@ -34,6 +39,7 @@ export function Card({
   marked,
   highlight,
   onClick,
+  interactive,
   className = '',
   style,
 }: Props) {
@@ -57,12 +63,13 @@ export function Card({
     highlight ? 'ring-4 ring-yellow-300' : '',
     onClick && !dim ? 'cursor-pointer active:scale-95' : '',
   ].join(' ');
-  const Tag = onClick ? 'button' : 'div';
+  const isButton = Boolean(onClick || interactive);
+  const Tag = isButton ? 'button' : 'div';
   return (
     <Tag
-      type={onClick ? 'button' : undefined}
+      type={isButton ? 'button' : undefined}
       onClick={onClick}
-      disabled={onClick ? dim : undefined}
+      disabled={isButton ? !onClick || dim : undefined}
       aria-label={shortCard(card)}
       aria-pressed={onClick ? Boolean(selected || marked) : undefined}
       data-card={card}

@@ -101,3 +101,19 @@ test('the rules page opens from home and returns', async ({ page }) => {
   await page.getByRole('button', { name: 'Back' }).click();
   await expect(page.getByRole('button', { name: 'Start a new game' })).toBeVisible();
 });
+
+test('picking trump does not re-deal (re-create) the cards in your hand', async ({ page }) => {
+  await createGame(page, 'Tyler');
+  await addBots(page, [1, 2, 3]);
+  await page.getByRole('button', { name: 'Start game' }).click();
+  const status = page.getByTestId('status');
+  await autoplay(page, async () => (await status.innerText()).startsWith('You won the bid'), {
+    bidHigh: true,
+  });
+  const hand = page.getByTestId('hand').locator('[data-card]');
+  // Tag the current card elements; if React swaps them out, the tags disappear.
+  await hand.evaluateAll((els) => els.forEach((e) => e.setAttribute('data-original', '1')));
+  const count = await hand.count();
+  await page.getByRole('group', { name: 'Trump suit' }).getByRole('button').first().click();
+  await expect(page.getByTestId('hand').locator('[data-original]')).toHaveCount(count);
+});
