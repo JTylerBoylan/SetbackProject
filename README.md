@@ -1,1 +1,35 @@
-# Setback Project
+# Setback
+
+A family card game, rebuilt. Four players in two partnerships bid, name trump and race to 21.
+See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the full rules and the roadmap.
+
+## Layout
+
+| Path              | What                                                                    |
+| ----------------- | ----------------------------------------------------------------------- |
+| `packages/engine` | Pure, deterministic rules engine, plus a bot (TypeScript, fully tested) |
+| `apps/server`     | Fastify + Socket.IO game server; also serves the built client           |
+| `apps/web`        | React + Vite + Tailwind client                                          |
+
+## Develop
+
+```sh
+corepack enable
+pnpm install
+pnpm dev        # server on :3000, client on :5173 (proxied)
+pnpm test       # all tests
+pnpm lint && pnpm typecheck
+```
+
+## Production
+
+```sh
+pnpm build && PORT=3000 pnpm start
+# or
+docker build -t setback . && docker run -p 3000:3000 setback
+```
+
+The app deploys to [Railway](https://railway.com) using the `Dockerfile`. `railway.json` sets the `/healthz` health check.
+Railway provides `PORT` automatically.
+
+The original 2022 version is preserved in git history (tag `legacy-2022`).

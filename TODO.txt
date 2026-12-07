@@ -1,2 +1,0 @@
-- Add icons indicating which point cards have been caught and by who
-- Look into KATHY bug where hand cards were whifted off the screen to the right (Possibly wrapping issue)
