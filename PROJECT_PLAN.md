@@ -45,14 +45,14 @@ This is the spec the new rules engine has to match. Items marked ⚠️ were con
 
 ### Points per hand (6 available)
 
-| Point                                                                               | Goes to                                        |
-| ----------------------------------------------------------------------------------- | ---------------------------------------------- |
-| **High**: highest natural trump played                                              | team that captured it                          |
-| **Low**: lowest natural trump played                                                | team that **captured** it ⚠️                   |
-| **Jack** of trump                                                                   | team that captured it (only if it was played)  |
-| **Off-Jack**                                                                        | team that captured it (only if it was played)  |
-| **Joker**                                                                           | team that captured it (only if it was played)  |
-| **Game**: most game-count in captured cards (10=10, A=4, K=3, Q=2, J=1, Joker=5 ⚠️) | higher total. **Ties go to the dealer's team** |
+| Point                                                                               | Goes to                                                                       |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| **High**: highest natural trump played                                              | team that captured it                                                         |
+| **Low**: lowest natural trump played                                                | team that **captured** it ⚠️                                                  |
+| **Jack** of trump                                                                   | team that captured it (only if it was played)                                 |
+| **Off-Jack**                                                                        | team that captured it (only if it was played)                                 |
+| **Joker**                                                                           | team that captured it (only if it was played)                                 |
+| **Game**: most game-count in captured cards (10=10, A=4, K=3, Q=2, J=1, Joker=5 ⚠️) | higher total. **Ties go to the bidder's team** (house rule, changed after M6) |
 
 ### Scoring
 

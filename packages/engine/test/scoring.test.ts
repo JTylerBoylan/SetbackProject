@@ -5,6 +5,7 @@ import {
   type Seat,
   applyScore,
   awardPoints,
+  scoreHand,
   gameWinner,
 } from '../src/index.js';
 
@@ -55,10 +56,24 @@ describe('awarding points (trump = spades)', () => {
     expect(pointsOf(r.awards).game).toBe(1);
   });
 
-  it('Game tie goes to the dealer’s team', () => {
+  it('Game tie goes to the bidder’s team', () => {
     const tricks = [won(0, ['TS', '2H', '3H', '4H']), won(1, ['TC', '5H', '6H', '7H'])];
     expect(pointsOf(awardPoints(tricks, 'S', 1).awards).game).toBe(1);
     expect(pointsOf(awardPoints(tricks, 'S', 2).awards).game).toBe(0);
+  });
+
+  it('a whole hand gives a Game tie to the bidders even when the other team dealt', () => {
+    const tricks = [won(0, ['TS', '2H', '3H', '4H']), won(1, ['TC', '5H', '6H', '7H'])];
+    const r = scoreHand({
+      handNumber: 1,
+      dealer: 1,
+      bidder: 0,
+      bid: 2,
+      trump: 'S',
+      tricks,
+      scores: [0, 0],
+    });
+    expect(r.awards.find((a) => a.point === 'game')!.team).toBe(0);
   });
 });
 

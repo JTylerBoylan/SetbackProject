@@ -100,7 +100,7 @@ export function Rules() {
           </li>
           <li>
             <b>Game</b>: the most card value taken (10 = 10, A = 4, K = 3, Q = 2, J = 1, Joker = 5).
-            Ties go to the dealer's team.
+            Ties go to the bidder's team.
           </li>
         </ul>
         <p>

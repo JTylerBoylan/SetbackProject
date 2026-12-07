@@ -43,12 +43,12 @@ function capturedBy(tricks: CompletedTrick[]): Map<Card, Team> {
  *   Jack  – jack of trump (if played)
  *   Off-Jack – jack of the same color (if played)
  *   Joker – (if played)
- *   Game  – most game-count among captured cards; a tie goes to the dealer's team
+ *   Game  – most game-count among captured cards; a tie goes to the bidder's team
  */
 export function awardPoints(
   tricks: CompletedTrick[],
   trump: Suit,
-  dealer: Seat,
+  bidder: Seat,
 ): { awards: PointAward[]; gameCount: [number, number] } {
   const captured = capturedBy(tricks);
   const awards: PointAward[] = [];
@@ -74,7 +74,7 @@ export function awardPoints(
   const gameCount: [number, number] = [0, 0];
   for (const [card, team] of captured) gameCount[team] += gameValue(card);
   const gameTeam: Team =
-    gameCount[0] > gameCount[1] ? 0 : gameCount[1] > gameCount[0] ? 1 : teamOf(dealer);
+    gameCount[0] > gameCount[1] ? 0 : gameCount[1] > gameCount[0] ? 1 : teamOf(bidder);
   awards.push({ point: 'game', team: gameTeam });
 
   return { awards, gameCount };
@@ -115,7 +115,7 @@ export function applyScore(
 }
 
 export function scoreHand(input: ScoreInput): HandResult {
-  const { awards, gameCount } = awardPoints(input.tricks, input.trump, input.dealer);
+  const { awards, gameCount } = awardPoints(input.tricks, input.trump, input.bidder);
   const points: [number, number] = [0, 0];
   for (const a of awards) points[a.team] += 1;
   const { scores, made } = applyScore(input.scores, input.bidder, input.bid, points);
