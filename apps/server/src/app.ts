@@ -1,0 +1,83 @@
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import fastifyStatic from '@fastify/static';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { Server } from 'socket.io';
+import { type RoomManagerOptions, RoomManager } from './rooms.js';
+import { type GameServer, type RateLimit, attachSocketHandlers, broadcastRoom } from './socket.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+/** Built web client (apps/web/dist), served by this same process in production. */
+export const WEB_DIST = resolve(here, '../../web/dist');
+
+export interface App {
+  fastify: FastifyInstance;
+  io: GameServer;
+  rooms: RoomManager;
+}
+
+export interface AppOptions extends Omit<RoomManagerOptions, 'onUpdate' | 'onDelete'> {
+  logger?: boolean;
+  /** How often idle rooms are cleaned up. */
+  sweepIntervalMs?: number;
+  rateLimit?: RateLimit;
+}
+
+export async function buildApp(opts: AppOptions = {}): Promise<App> {
+  const fastify = Fastify({ logger: opts.logger ?? false });
+
+  // eslint-disable-next-line prefer-const
+  let io: GameServer;
+  const rooms = new RoomManager({
+    ...opts,
+    onUpdate: (room, events) => broadcastRoom(io, room, events),
+  });
+  const restored = await rooms.restore();
+  if (restored) fastify.log.info({ restored }, 'restored rooms');
+
+  fastify.get('/healthz', async () => ({ ok: true, rooms: rooms.rooms.size }));
+
+  if (existsSync(WEB_DIST)) {
+    await fastify.register(fastifyStatic, {
+      root: WEB_DIST,
+      // Hashed build assets never change, so let browsers cache them for a long time.
+      setHeaders: (res, path) => {
+        if (path.includes('/assets/'))
+          res.header('Cache-Control', 'public, max-age=31536000, immutable');
+        else res.header('Cache-Control', 'no-cache');
+      },
+    });
+    // SPA fallback: page routes like /r/ABCD serve index.html. Missing files stay 404s.
+    fastify.setNotFoundHandler((req, reply) => {
+      const path = req.url.split('?')[0] ?? '';
+      const looksLikeFile = /\.[a-z0-9]+$/i.test(path);
+      if (
+        (req.method === 'GET' || req.method === 'HEAD') &&
+        !looksLikeFile &&
+        !path.startsWith('/socket.io')
+      ) {
+        return reply.sendFile('index.html');
+      }
+      return reply.code(404).send({ error: 'Not found' });
+    });
+  }
+
+  io = new Server(fastify.server, {
+    serveClient: false,
+    maxHttpBufferSize: 16 * 1024,
+    // Clients re-join with their token after any reconnect, so no session recovery is needed.
+  });
+  attachSocketHandlers(io, rooms, opts.rateLimit);
+
+  const sweep = setInterval(() => rooms.sweep(), opts.sweepIntervalMs ?? 10 * 60 * 1000);
+  sweep.unref();
+
+  fastify.addHook('onClose', async () => {
+    clearInterval(sweep);
+    await rooms.close();
+    await io.close();
+  });
+
+  return { fastify, io, rooms };
+}

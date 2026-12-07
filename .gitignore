@@ -1,3 +1,8 @@
 node_modules
-package-lock.json
-package.json
+dist
+coverage
+*.tsbuildinfo
+.env
+.env.*
+playwright-report
+test-results
