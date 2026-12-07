@@ -21,6 +21,7 @@ interface Props {
   highlight?: boolean;
   onClick?: () => void;
   className?: string;
+  style?: React.CSSProperties;
 }
 
 /** A playing card drawn with CSS (no images). */
@@ -34,11 +35,13 @@ export function Card({
   highlight,
   onClick,
   className = '',
+  style,
 }: Props) {
   const base = `${SIZES[size]} relative shrink-0 select-none border shadow-md transition-transform duration-150`;
   if (faceDown || !card) {
     return (
       <div
+        style={style}
         className={`${base} border-white/40 bg-[repeating-linear-gradient(45deg,#7f1d1d_0_4px,#991b1b_4px_8px)] ${className}`}
         aria-hidden
       />
@@ -63,6 +66,7 @@ export function Card({
       aria-label={shortCard(card)}
       aria-pressed={onClick ? Boolean(selected || marked) : undefined}
       data-card={card}
+      style={style}
       className={`${base} border-slate-300 bg-white font-bold ${color} ${state} ${className}`}
     >
       {joker ? (

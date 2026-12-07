@@ -270,3 +270,40 @@ describe('health check', () => {
     await app.fastify.close();
   });
 });
+
+describe('bot pacing', () => {
+  it('pauses longer before leading right after a trick', async () => {
+    const rooms = new RoomManager({ botDelayMs: 10, trickPauseMs: 200 });
+    const created = await rooms.create('A');
+    if ('error' in created) throw new Error(created.error);
+    const { room } = created;
+    for (const s of [1, 2, 3] as const) room.addBot(s);
+    room.start(5);
+    // Bots play everything; the human seat is swapped for a bot so the hand runs on its own.
+    room.seats[0] = { kind: 'bot', name: 'Stand-in' };
+    const times: { t: number; afterTrick: boolean }[] = [];
+    let last = Date.now();
+    let prevTricks = 0;
+    const done = new Promise<void>((resolve) => {
+      const orig = rooms.changed.bind(rooms);
+      rooms.changed = (r, events = []) => {
+        const now = Date.now();
+        const g = r.game!;
+        if (events.some((e) => e.type === 'played')) {
+          times.push({ t: now - last, afterTrick: g.tricks.length > prevTricks || false });
+        }
+        if (events.some((e) => e.type === 'trickWon')) prevTricks = g.tricks.length;
+        last = now;
+        orig(r, events);
+        if (g.tricks.length >= 3) resolve();
+      };
+    });
+    rooms.changed(room);
+    await done;
+    await rooms.close();
+    // Leads that follow a completed trick waited for the pause; ordinary plays did not.
+    const plays = times.map((x) => x.t);
+    expect(Math.max(...plays)).toBeGreaterThanOrEqual(190);
+    expect(Math.min(...plays)).toBeLessThan(100);
+  });
+});

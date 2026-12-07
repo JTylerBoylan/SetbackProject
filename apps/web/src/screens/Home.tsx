@@ -2,6 +2,7 @@ import { type FormEvent, useState } from 'react';
 import { ROOM_CODE_LENGTH } from '@setback/protocol/constants';
 import { Card } from '../components/Card';
 import { Button, Panel } from '../components/ui';
+import { navigate } from '../lib/router';
 import { storage } from '../lib/storage';
 import { useStore } from '../store';
 
@@ -67,6 +68,10 @@ export function Home() {
           </Button>
         </form>
       </Panel>
+
+      <Button variant="ghost" onClick={() => navigate('/rules')}>
+        How to play
+      </Button>
     </main>
   );
 }

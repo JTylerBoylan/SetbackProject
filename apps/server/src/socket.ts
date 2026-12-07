@@ -9,6 +9,7 @@ import {
   clientActionSchema,
   createRoomSchema,
   joinRoomSchema,
+  reactionSchema,
   seatRequestSchema,
 } from '@setback/protocol';
 import type { Result, Room } from './room.js';
@@ -208,6 +209,25 @@ export function attachSocketHandlers(
           : room.start(rooms.newSeed()),
       ),
     );
+    let lastReaction = 0;
+    on('room:react', (req: unknown): Result<undefined> => {
+      const p = parse(reactionSchema, req);
+      if (!p.ok) return p;
+      const cur = currentRoom();
+      if (!cur) return { ok: false, error: 'You are not in a room.' };
+      const now = Date.now();
+      if (now - lastReaction < 800) return { ok: false, error: 'Easy there!' };
+      lastReaction = now;
+      const member = cur.room.members.get(cur.memberId)!;
+      io.to(`room:${cur.room.code}`).emit('room:reaction', {
+        memberId: member.id,
+        name: member.name,
+        seat: cur.room.seatOf(member.id),
+        emoji: p.value.emoji,
+      });
+      return { ok: true, value: undefined };
+    });
+
     on('game:action', (action: unknown) => {
       const p = parse(clientActionSchema, action);
       return p.ok ? inRoom((room, id) => room.act(id, p.value))() : p;

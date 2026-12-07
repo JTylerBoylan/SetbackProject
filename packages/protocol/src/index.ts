@@ -12,7 +12,13 @@ import {
   SUITS,
 } from '@setback/engine';
 
-import { MAX_NAME_LENGTH, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from './constants.js';
+import {
+  MAX_NAME_LENGTH,
+  REACTIONS,
+  ROOM_CODE_ALPHABET,
+  ROOM_CODE_LENGTH,
+  type Reaction,
+} from './constants.js';
 
 export * from './constants.js';
 
@@ -55,6 +61,7 @@ export const joinRoomSchema = z.object({
   token: tokenSchema.optional(),
 });
 export const seatRequestSchema = z.object({ seat: seatSchema });
+export const reactionSchema = z.object({ emoji: z.enum(REACTIONS) });
 
 /** A game action as sent by a client. The server fills in the seat. */
 export const clientActionSchema = z.discriminatedUnion('type', [
@@ -125,12 +132,22 @@ export interface ClientToServerEvents {
   'room:removeBot': (req: SeatRequest, ack: Ack) => void;
   'room:start': (ack: Ack) => void;
   'game:action': (action: ClientAction, ack: Ack) => void;
+  'room:react': (req: { emoji: Reaction }, ack: Ack) => void;
 }
 
 export interface ServerToClientEvents {
   'room:state': (room: RoomView) => void;
   /** Events produced by the latest action, for animations and toasts. */
   'game:events': (events: GameEvent[]) => void;
+  /** Someone sent an emoji to the table. */
+  'room:reaction': (reaction: ReactionEvent) => void;
+}
+
+export interface ReactionEvent {
+  memberId: string;
+  name: string;
+  seat: Seat | null;
+  emoji: Reaction;
 }
 
 export type { Card, GameEvent, PlayerView, Seat };

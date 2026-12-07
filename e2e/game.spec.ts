@@ -77,3 +77,27 @@ test('bad room codes show a friendly error', async ({ page }) => {
   await page.getByRole('button', { name: 'Join game' }).click();
   await expect(page.getByRole('alert')).toHaveText(`There's no room with code QQQQ.`);
 });
+
+test('emoji reactions reach the other players', async ({ page, browser }) => {
+  const code = await createGame(page, 'Mom');
+  const dad = await (await browser.newContext()).newPage();
+  await dad.goto(`/r/${code}`);
+  await dad.getByLabel('Your name').fill('Dad');
+  await dad.getByRole('button', { name: 'Join game' }).click();
+  await addBots(page, [2, 3]);
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await expect(dad.getByTestId('scores')).toBeVisible();
+  await dad.getByRole('button', { name: 'Send a reaction' }).click();
+  await dad.getByRole('menuitem', { name: '🎉' }).click();
+  await expect(page.getByTestId('seat-1').getByLabel('Dad reacted 🎉')).toBeVisible();
+  await dad.context().close();
+});
+
+test('the rules page opens from home and returns', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'How to play' }).click();
+  await expect(page).toHaveURL(/\/rules$/);
+  await expect(page.getByRole('heading', { name: 'How to play' })).toBeVisible();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByRole('button', { name: 'Start a new game' })).toBeVisible();
+});

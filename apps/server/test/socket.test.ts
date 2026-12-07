@@ -247,6 +247,23 @@ describe('rooms over sockets', () => {
     });
   });
 
+  it('broadcasts emoji reactions to everyone in the room', async () => {
+    const url = await startServer();
+    const a = new TestClient(url);
+    const { code } = await a.create('A');
+    const b = new TestClient(url);
+    await b.join(code, 'B');
+    const got = new Promise((resolve) => b.socket.once('room:reaction', resolve));
+    expect(await a.call('room:react', { emoji: '🎉' })).toEqual({ ok: true, data: undefined });
+    expect(await got).toMatchObject({ name: 'A', seat: 0, emoji: '🎉' });
+    // Only the fixed set, and not too fast.
+    expect(await a.call('room:react', { emoji: '💩' })).toMatchObject({ ok: false });
+    expect(await a.call('room:react', { emoji: '👍' })).toEqual({
+      ok: false,
+      error: 'Easy there!',
+    });
+  });
+
   it('room codes are case-insensitive', async () => {
     const url = await startServer();
     const a = new TestClient(url);

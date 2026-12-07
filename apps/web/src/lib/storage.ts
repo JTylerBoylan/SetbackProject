@@ -22,4 +22,6 @@ export const storage = {
   setName: (name: string) => set(NAME_KEY, name),
   getToken: (code: string) => get(tokenKey(code)) ?? undefined,
   setToken: (code: string, token: string) => set(tokenKey(code), token),
+  getFlag: (name: string) => get(`setback:${name}`) === '1',
+  setFlag: (name: string, on: boolean) => set(`setback:${name}`, on ? '1' : '0'),
 };

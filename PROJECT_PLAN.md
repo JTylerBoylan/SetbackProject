@@ -298,4 +298,12 @@ Sizes are rough estimates of effort, not calendar time.
   - **Cleanup:** idle rooms are removed from memory and from the database after 6 hours.
   - **Game history:** finished games are recorded in a `games` table, ready for stats in M7.
   - **Tests:** 14 new tests. They cover the store rules against both memory and real Postgres, ordered saves, race recovery, recording finished games, flushing on shutdown, a full restart that keeps the game, and the 503 health check. CI now runs a Postgres service.
-- ⏭️ **Next:** M6 (polish: animations, sounds, better bots).
+- ✅ **M6:** polish.
+  - **Smarter bots:** they bid from an estimate of the points their hand can take, back their partner, steal the bid as dealer, and only go 6 & Out with a hand that can make it. When they throw away cards they keep the trump that scores. In play they pull trump with master cards, give points to a partner who is already winning the trick, and win cheaply. They use only what a player at the table could see. Over 300 seeded games, the new bot won 71.7% against the old one.
+  - **Pacing:** after a trick finishes, the cards stay on the table for 1.5 s before the bots carry on, so people can see who took it.
+  - **Animations:** played cards slide in from the player's side, a newly dealt hand fans in, reactions pop up, and the player whose turn it is pulses. All of these are turned off when the phone asks for reduced motion.
+  - **Sounds and alerts:** sounds are generated in the browser for cards, dealing, tricks, made or set hands, and winning or losing. A mute button sits in the score bar and the setting is remembered. When it becomes your turn, you get a chime, the phone vibrates where supported, and the tab title flashes if the app is in the background.
+  - **Emoji reactions:** 8 emoji. They appear next to the sender's seat on every screen, or along the top for spectators. The server checks them and limits how fast they can be sent.
+  - **Rules page:** the `/rules` page is linked from the home screen and the in-game menu.
+  - **Tests:** bot benchmark and judgement tests, socket tests for reactions and pacing, and browser tests for reactions and the rules page.
+- ⏭️ **Next:** M7 (stats, accounts or anything else from the backlog), as requested.

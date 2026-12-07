@@ -1,6 +1,7 @@
 import { roomCodeFromPath, usePath } from './lib/router';
 import { Home } from './screens/Home';
 import { RoomScreen } from './screens/RoomScreen';
+import { Rules } from './screens/Rules';
 import { useStore } from './store';
 
 export function App() {
@@ -11,7 +12,7 @@ export function App() {
 
   return (
     <>
-      {code ? <RoomScreen code={code} /> : <Home />}
+      {path === '/rules' ? <Rules /> : code ? <RoomScreen code={code} /> : <Home />}
       {!connected && (
         <div className="fixed top-0 right-0 left-0 z-30 bg-amber-500 py-1 text-center text-sm font-semibold text-amber-950">
           Reconnecting…

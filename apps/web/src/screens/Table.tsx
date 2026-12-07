@@ -19,8 +19,10 @@ import {
   TrickArea,
   TrumpPanel,
 } from '../components/TableParts';
+import { ReactionBubbles, ReactionPicker, SpectatorReactions } from '../components/Reactions';
 import { Button, Panel } from '../components/ui';
 import { type Position, bidLabel, describeEvent, positionOf, statusLine } from '../lib/text';
+import { navigate } from '../lib/router';
 import { useStore } from '../store';
 
 export function Table({ room }: { room: RoomView }) {
@@ -69,7 +71,8 @@ export function Table({ room }: { room: RoomView }) {
       <ScoreBar room={room} onMenu={() => setMenu(true)} />
 
       {/* Table: partner on top, opponents left and right, the trick in the middle */}
-      <section className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] items-center gap-1 px-2 pt-1">
+      <section className="relative grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] items-center gap-1 px-2 pt-1">
+        <SpectatorReactions />
         <div className="col-start-2 row-start-1 justify-self-center">
           <SeatTag room={room} seat={seatAt('top')} />
         </div>
@@ -86,7 +89,7 @@ export function Table({ room }: { room: RoomView }) {
 
       {/* Status + actions */}
       <section className="flex flex-col gap-2 px-3 py-2">
-        <div className="flex items-center justify-center gap-2">
+        <div className="relative flex items-center justify-center gap-2">
           {me !== null && <MyBadges room={room} seat={me} />}
           <p
             className={`text-center font-semibold ${myTurn ? 'text-yellow-300' : 'text-green-100'}`}
@@ -95,6 +98,10 @@ export function Table({ room }: { room: RoomView }) {
           >
             {statusLine(room)}
           </p>
+          <div className="absolute right-0">
+            <ReactionPicker />
+          </div>
+          {me !== null && <ReactionBubbles seat={me} />}
         </div>
         {lastEvent && (
           <p className="-mt-1 text-center text-xs text-green-300" data-testid="last-event">
@@ -124,7 +131,7 @@ export function Table({ room }: { room: RoomView }) {
           data-testid="hand"
           className="flex flex-wrap justify-center gap-1 px-2 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         >
-          {g.hand.map((card) => {
+          {g.hand.map((card, i) => {
             const discardMode = choosingTrump && trumpSuit !== null;
             const dim = discardMode
               ? !isTrump(card, trumpSuit)
@@ -134,6 +141,8 @@ export function Table({ room }: { room: RoomView }) {
               <Card
                 key={card}
                 card={card}
+                className="anim-deal"
+                style={{ animationDelay: `${i * 45}ms` }}
                 size={g.hand.length > 6 ? 'handSmall' : 'hand'}
                 dim={dim}
                 selected={selected === card}
@@ -199,6 +208,9 @@ function Menu({ room, onClose }: { room: RoomView; onClose: () => void }) {
             </li>
           ))}
         </ol>
+        <Button variant="secondary" onClick={() => navigate('/rules')}>
+          How to play
+        </Button>
         <Button variant="danger" onClick={() => void leaveRoom()}>
           Leave game
         </Button>

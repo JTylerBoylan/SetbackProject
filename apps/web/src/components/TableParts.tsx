@@ -25,6 +25,7 @@ import {
 } from '../lib/text';
 import { useStore } from '../store';
 import { Card } from './Card';
+import { ReactionBubbles } from './Reactions';
 import { Button, Dot, Panel, TEAM_TEXT } from './ui';
 
 /* ------------------------------------------------------------------ */
@@ -67,6 +68,7 @@ export function ScoreBar({ room, onMenu }: { room: RoomView; onMenu: () => void 
           </span>
         )}
       </div>
+      <MuteButton />
       <button
         onClick={onMenu}
         className="rounded-lg px-2 py-1 text-lg hover:bg-white/10"
@@ -75,6 +77,21 @@ export function ScoreBar({ room, onMenu }: { room: RoomView; onMenu: () => void 
         ☰
       </button>
     </header>
+  );
+}
+
+function MuteButton() {
+  const muted = useStore((s) => s.muted);
+  const toggle = useStore((s) => s.toggleMute);
+  return (
+    <button
+      onClick={toggle}
+      className="rounded-lg px-2 py-1 text-lg hover:bg-white/10"
+      aria-label={muted ? 'Turn sound on' : 'Turn sound off'}
+      aria-pressed={muted}
+    >
+      {muted ? '🔇' : '🔊'}
+    </button>
   );
 }
 
@@ -97,10 +114,11 @@ export function SeatTag({ room, seat }: { room: RoomView; seat: Seat }) {
   return (
     <div
       data-testid={`seat-${seat}`}
-      className={`flex flex-col items-center gap-1 rounded-xl px-2 py-1 text-center transition ${
-        isTurn ? 'bg-yellow-300/20 ring-2 ring-yellow-300' : ''
+      className={`relative flex flex-col items-center gap-1 rounded-xl px-2 py-1 text-center transition ${
+        isTurn ? 'anim-turn bg-yellow-300/20 ring-2 ring-yellow-300' : ''
       }`}
     >
+      <ReactionBubbles seat={seat} />
       <div className="flex items-center gap-1 text-sm font-semibold">
         {o?.kind === 'bot' ? <span aria-label="bot">🤖</span> : <Dot on={!absent} />}
         <span className={`max-w-[22vw] truncate ${TEAM_TEXT[team]}`}>
@@ -186,7 +204,13 @@ export function TrickArea({ room }: { room: RoomView }) {
         const c = cards[seat];
         if (!c) return null;
         return (
-          <div key={seat} className={`absolute ${TRICK_POS[positionOf(seat, room.you.seat)]}`}>
+          <div
+            // A new key per card restarts the slide-in animation for each card played.
+            key={`${seat}-${c}`}
+            className={`absolute ${TRICK_POS[positionOf(seat, room.you.seat)]} ${
+              showingLast ? '' : `anim-from-${positionOf(seat, room.you.seat)}`
+            }`}
+          >
             <Card
               card={c}
               size="sm"

@@ -7,6 +7,8 @@ import { type RoomStore, MemoryStore } from './store.js';
 export interface RoomManagerOptions {
   /** Delay before a bot moves, so people can follow along. 0 in tests. */
   botDelayMs?: number;
+  /** Extra pause before a bot leads right after a trick finishes, so people see who took it. */
+  trickPauseMs?: number;
   maxRooms?: number;
   /** Rooms with nobody connected are deleted after this long. */
   idleTtlMs?: number;
@@ -28,6 +30,7 @@ export class RoomManager {
   readonly rooms = new Map<string, Room>();
   private readonly loading = new Map<string, Promise<Room | undefined>>();
   private readonly botDelayMs: number;
+  private readonly trickPauseMs: number;
   private readonly maxRooms: number;
   private readonly idleTtlMs: number;
   readonly store: RoomStore;
@@ -40,6 +43,7 @@ export class RoomManager {
 
   constructor(opts: RoomManagerOptions = {}) {
     this.botDelayMs = opts.botDelayMs ?? 900;
+    this.trickPauseMs = opts.trickPauseMs ?? (this.botDelayMs > 0 ? 1500 : 0);
     this.maxRooms = opts.maxRooms ?? 500;
     this.idleTtlMs = opts.idleTtlMs ?? 6 * 60 * 60 * 1000;
     this.store = opts.store ?? new MemoryStore();
@@ -173,6 +177,10 @@ export class RoomManager {
 
   private scheduleBot(room: Room): void {
     if (this.closing || room.botTimer || !room.pendingBotAction()) return;
+    const g = room.game!;
+    const trickJustEnded =
+      g.phase === 'playing' && g.tricks.length > 0 && g.trick?.cards.every((c) => c === null);
+    const delay = this.botDelayMs + (trickJustEnded ? this.trickPauseMs : 0);
     room.botTimer = setTimeout(() => {
       room.botTimer = null;
       if (this.closing || this.rooms.get(room.code) !== room) return;
@@ -184,7 +192,7 @@ export class RoomManager {
         return;
       }
       this.changed(room, r.value);
-    }, this.botDelayMs);
+    }, delay);
   }
 
   /** Delete rooms nobody has been connected to for a while (in memory and in the store). */
