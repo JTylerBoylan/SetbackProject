@@ -6,7 +6,7 @@
 
 ## 1. The rules (taken from the 2022 `server.js`)
 
-This is the spec the new rules engine has to match. Items marked ⚠️ are quirks in the old code that need a decision (see §9).
+This is the spec the new rules engine has to match. Items marked ⚠️ were confirmed as house rules (see §9).
 
 ### Table & deck
 - 4 players in 2 fixed partnerships, with partners sitting across from each other (seats 0+2 vs 1+3).
@@ -70,9 +70,9 @@ This is the spec the new rules engine has to match. Items marked ⚠️ are quir
 - A summary at the end of each hand showing who captured High, Low, Jack, Off-Jack, Joker and Game. (This was on the old TODO list.)
 - Mobile-first, responsive layout that works on phones held in portrait.
 
-### v1.1 and later
 - **Bots** to fill empty seats, for 2–3 humans or solo practice.
-- Per-room **house-rule toggles** for the ⚠️ items in §1.
+
+### v1.1 and later
 - Game history and stats per player, kept in a database.
 - Sound effects, animations, emoji reactions, table chat.
 - An installable app (PWA).
@@ -199,10 +199,9 @@ Sizes are rough estimates of effort, not calendar time.
 - Graceful shutdown on `SIGTERM` (Railway sends it on redeploys): flush state, then close sockets.
 - **Done when:** restarting the service mid-hand loses no game state (verified in the E2E suite).
 
-### M6: Polish & bots (M)
+### M6: Polish & bots (M). Bots are part of the v1 release.
 - Card animations, sounds, last-trick peek, emoji reactions.
 - A heuristic bot built on `legalActions`, with simple bidding based on trump strength.
-- House-rule toggles stored with the room.
 
 ### M7: Stats & PWA (S/M, optional)
 - Per-name history: games won, bids made or set, 6-and-Outs.
@@ -224,23 +223,19 @@ Sizes are rough estimates of effort, not calendar time.
 - [ ] Graceful `SIGTERM` handling.
 - [ ] Logs: structured JSON via Fastify's pino logger, viewable in the Railway log UI.
 
-## 9. Open questions (house rules to confirm)
+## 9. House rules (confirmed)
 
-The old code behaves as follows. Should each behaviour stay, or was it a bug?
-
-1. **Low point:** it goes to the team that *captured* the low trump, not the team that *played* it. Many tables give Low to whoever played it.
-2. **Both teams reach 21 on the same hand:** the dealer's team wins. The common rule is that the bidding team goes out first. Which does the family play?
-3. **Game count includes the Joker as 5.** Is that the house rule?
-4. **No "dealer stick" or "dealer may take the bid at the same number":** bids must be strictly higher. Is that right?
-5. **Non-bidders holding more than 6 trump after the discard:** the old code silently kept the first 6. Should they choose instead? (This is rare, because non-bidders start with only 6 cards. The fix needs a decision only if a rule variant allows more.)
-6. **Milking:** keep it? Does it mean "reverse the deck" or a real riffle/cut?
-7. **6-and-Out with a negative score** resets the team to 0 instead of winning. Keep that?
-8. **Bots:** must-have for v1, or later?
-9. **Domain:** is the default `*.up.railway.app` fine, or should a custom domain be set up?
-
----
+1. **All points go to the team that captured the card**, including Low.
+2. **"Dealer goes out":** if both teams reach 21 on the same hand, the dealer's team wins, even with the lower score.
+3. **Joker counts 5 toward Game.**
+4. **Bids must be strictly higher.** There is no dealer stick and no dealer "take it at the same number".
+5. **6-and-Out made while negative** resets the team to 0 instead of winning.
+6. **Milking stays.** The dealer may reverse the deck before dealing.
+7. **Bots are in v1.** They move from M6 into the MVP.
+8. **Domain:** start on the default `*.up.railway.app` domain, and attach the custom domain after the first deploy.
+9. Non-bidders never hold more than 6 trump at discard, because they start with 6 cards. The bidder chooses which of their extra trump to discard.
 
 ## 10. Immediate next steps
-1. Answer the §9 questions.
+1. ~~Answer the §9 questions.~~ Done.
 2. M0: tag the legacy code, scaffold the monorepo and CI.
 3. M1: build the rules engine test-first, encoding §1 plus the §9 answers.
