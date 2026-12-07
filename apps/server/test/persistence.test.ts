@@ -70,13 +70,74 @@ function storeContract(name: string, make: () => RoomStore | Promise<RoomStore>,
       });
       await expect(store.ping()).resolves.toBeUndefined();
     });
+
+    it('adds up stats per name, ignoring bots, case and spaces', async () => {
+      const players = (a: string, b: string, c: string, d: string) =>
+        [a, b, c, d].map((n) => ({ name: n, bot: n.startsWith('Bot') }));
+      // Mom & Dad (seats 0 and 2) beat Gran; then Gran & Dad (1 and 3) beat mom.
+      await store.recordGame({
+        roomCode: 'AAAA',
+        finishedAt: 10_000,
+        winner: 0,
+        scores: [21, 9],
+        hands: 7,
+        players: players('Mom', 'Gran', 'Dad', 'Bot Chip'),
+      });
+      await store.recordGame({
+        roomCode: 'BBBB',
+        finishedAt: 20_000,
+        winner: 1,
+        scores: [15, 22],
+        hands: 9,
+        players: players(' mom ', 'Gran', 'Bot Ace', 'Dad'),
+      });
+      const hand = (
+        bidder: string,
+        bid: 1 | 2 | 3 | 4 | 5 | 6 | 'out',
+        made: boolean,
+        at = 5_000,
+      ) => store.recordHand({ roomCode: 'AAAA', playedAt: at, handNumber: 1, bidder, bid, made });
+      await hand('Mom', 3, true);
+      await hand('MOM', 4, false);
+      await hand('Mom', 'out', true);
+      await hand('Gran', 'out', false);
+      await hand('Gran', 2, true);
+      // Someone who has bid but never finished a game still shows up.
+      await hand('Kid', 2, true, 30_000);
+
+      const stats = await store.stats();
+      const by = Object.fromEntries(stats.map((s) => [s.name.trim().toLowerCase(), s]));
+      expect(Object.keys(by).sort()).toEqual(['dad', 'gran', 'kid', 'mom']);
+      expect(by.mom).toMatchObject({
+        games: 2,
+        wins: 1,
+        bids: 3,
+        bidsMade: 2,
+        outs: 1,
+        outsMade: 1,
+      });
+      expect(by.mom!.name).toBe(' mom '); // the most recent spelling
+      expect(by.dad).toMatchObject({ games: 2, wins: 2, bids: 0 });
+      expect(by.gran).toMatchObject({
+        games: 2,
+        wins: 1,
+        bids: 2,
+        bidsMade: 1,
+        outs: 1,
+        outsMade: 0,
+      });
+      expect(by.kid).toMatchObject({ games: 0, wins: 0, bids: 1, bidsMade: 1, lastPlayed: 30_000 });
+      expect(by.dad!.lastPlayed).toBe(20_000);
+      // Most wins first; ties broken by games played, then bids made.
+      expect(stats.map((s) => s.name.trim().toLowerCase())).toEqual(['dad', 'mom', 'gran', 'kid']);
+    });
   });
 }
 
 async function freshPostgres(): Promise<PostgresStore> {
   const admin = new pg.Client({ connectionString: DB });
   await admin.connect();
-  await admin.query('DROP TABLE IF EXISTS rooms, games');
+  await admin.query('DROP TABLE IF EXISTS rooms, games, hands');
   await admin.end();
   const store = new PostgresStore(DB!);
   await store.init();
@@ -142,6 +203,17 @@ describe('saving from the room manager', () => {
     expect(store.games[0]!.scores).toEqual(room.game!.scores);
     expect(store.games[0]!.players.map((p) => p.bot)).toEqual([false, true, true, true]);
     expect(store.games[0]!.players[0]!.name).toBe('Solo');
+    // Every hand Solo won the bid on was recorded; the bots' bids weren't.
+    expect(store.hands.every((h) => h.bidder === 'Solo')).toBe(true);
+    expect(store.hands.length).toBeGreaterThan(0);
+    const stats = await store.stats();
+    expect(stats).toHaveLength(1);
+    expect(stats[0]).toMatchObject({
+      name: 'Solo',
+      games: 1,
+      wins: room.game!.winner === 0 ? 1 : 0,
+      bids: store.hands.length,
+    });
     await rooms.close();
   });
 

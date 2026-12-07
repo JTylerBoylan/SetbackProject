@@ -306,4 +306,11 @@ Sizes are rough estimates of effort, not calendar time.
   - **Emoji reactions:** 8 emoji. They appear next to the sender's seat on every screen, or along the top for spectators. The server checks them and limits how fast they can be sent.
   - **Rules page:** the `/rules` page is linked from the home screen and the in-game menu.
   - **Tests:** bot benchmark and judgement tests, socket tests for reactions and pacing, and browser tests for reactions and the rules page.
-- ⏭️ **Next:** M7 (stats, accounts or anything else from the backlog), as requested.
+- ✅ **M7:** stats and an installable app.
+  - **Stats by name:** there are no accounts, so people are matched by name, ignoring capital letters and surrounding spaces. The `/stats` page lists games played, wins and win %, bids made out of bids won, and 6 & Outs made out of tried. Your own row is highlighted, and the list is sorted by wins. Bots aren't counted. The page is linked from the home screen, the in-game menu and the game-over screen.
+  - **Data:** each hand a person wins the bid on goes into a new `hands` table as it is scored, so the numbers count even if a game is never finished. Games come from the `games` table added in M5, so games finished since M5 went live already count. Bids only count from M7 on. Totals are worked out in a single SQL query, and the in-memory store follows the same rules, checked by tests shared between both stores.
+  - **Endpoint:** `GET /api/stats` returns the stats as JSON and is never cached. Unknown `/api/` paths return 404 instead of the app page.
+  - **Installable app (PWA):** a web manifest, an app icon (an ace and a jack on green felt) in regular, maskable and Apple home-screen versions, and the iPhone tags so "Add to Home Screen" opens full-screen without Safari's toolbars. There is no offline mode, since the game needs the server anyway.
+  - **Back buttons:** Back on the Rules and Stats pages goes home when the page was opened directly, instead of leaving the site.
+  - **Tests:** the shared stats tests for memory and Postgres, a check that only people's bids are recorded, the endpoint, and browser tests for stats after a full game, opening `/stats` directly, and Chrome's installability check.
+- ⏭️ **Next:** the plan's milestones are all done. Ideas for later are in "v1.1 and later".

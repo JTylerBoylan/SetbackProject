@@ -143,6 +143,26 @@ export interface ServerToClientEvents {
   'room:reaction': (reaction: ReactionEvent) => void;
 }
 
+/** One person's record across all games, from GET /api/stats. */
+export interface PlayerStats {
+  name: string;
+  games: number;
+  wins: number;
+  /** Hands where they won the bid. */
+  bids: number;
+  bidsMade: number;
+  /** 6 & Out bids. */
+  outs: number;
+  outsMade: number;
+  /** Epoch ms of their last finished game or bid. */
+  lastPlayed: number;
+}
+
+/** Reply from GET /api/stats. */
+export interface StatsReply {
+  players: PlayerStats[];
+}
+
 export interface ReactionEvent {
   memberId: string;
   name: string;

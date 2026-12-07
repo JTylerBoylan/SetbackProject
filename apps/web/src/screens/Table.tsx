@@ -212,6 +212,9 @@ function Menu({ room, onClose }: { room: RoomView; onClose: () => void }) {
         <Button variant="secondary" onClick={() => navigate('/rules')}>
           How to play
         </Button>
+        <Button variant="secondary" onClick={() => navigate('/stats')}>
+          Stats
+        </Button>
         <Button variant="danger" onClick={() => void leaveRoom()}>
           Leave game
         </Button>

@@ -1,4 +1,6 @@
 import pg from 'pg';
+import type { Bid } from '@setback/engine';
+import type { PlayerStats } from '@setback/protocol';
 import type { RoomSnapshot } from './room.js';
 
 /** A finished game, kept for history and stats. */
@@ -10,6 +12,84 @@ export interface GameRecord {
   hands: number;
   /** Seat order; bots are marked. */
   players: { name: string; bot: boolean }[];
+}
+
+/** One hand's bid, recorded when the bidder is a person (bots aren't tracked). */
+export interface HandRecord {
+  roomCode: string;
+  playedAt: number;
+  handNumber: number;
+  bidder: string;
+  bid: Bid;
+  made: boolean;
+}
+
+/** People are tracked by name: case and surrounding spaces don't matter. */
+export function statsKey(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+/** Combine game and hand records into per-name stats (the reference for every store). */
+export function aggregateStats(games: GameRecord[], hands: HandRecord[]): PlayerStats[] {
+  const byKey = new Map<string, PlayerStats & { nameAt: number }>();
+  const entry = (name: string, at: number) => {
+    const key = statsKey(name);
+    let s = byKey.get(key);
+    if (!s) {
+      s = {
+        name,
+        nameAt: at,
+        games: 0,
+        wins: 0,
+        bids: 0,
+        bidsMade: 0,
+        outs: 0,
+        outsMade: 0,
+        lastPlayed: at,
+      };
+      byKey.set(key, s);
+    }
+    // Show the most recent spelling of the name.
+    if (at >= s.nameAt) {
+      s.name = name;
+      s.nameAt = at;
+    }
+    s.lastPlayed = Math.max(s.lastPlayed, at);
+    return s;
+  };
+  for (const g of games) {
+    g.players.forEach((p, seat) => {
+      if (p.bot || !statsKey(p.name) || p.name === '?') return;
+      const s = entry(p.name, g.finishedAt);
+      s.games++;
+      if (seat % 2 === g.winner) s.wins++;
+    });
+  }
+  for (const h of hands) {
+    if (!statsKey(h.bidder)) continue;
+    const s = entry(h.bidder, h.playedAt);
+    s.bids++;
+    if (h.made) s.bidsMade++;
+    if (h.bid === 'out') {
+      s.outs++;
+      if (h.made) s.outsMade++;
+    }
+  }
+  return (
+    [...byKey.values()]
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      .map(({ nameAt, ...s }) => s)
+      .sort(compareStats)
+      .slice(0, STATS_LIMIT)
+  );
+}
+
+const STATS_LIMIT = 100;
+
+function compareStats(a: PlayerStats, b: PlayerStats): number {
+  return (
+    b.wins - a.wins || b.games - a.games || b.bidsMade - a.bidsMade || a.name.localeCompare(b.name)
+  );
 }
 
 /**
@@ -27,6 +107,9 @@ export interface RoomStore {
   /** Delete rooms with no activity since `before` (epoch ms). Returns how many. */
   prune(before: number): Promise<number>;
   recordGame(game: GameRecord): Promise<void>;
+  recordHand(hand: HandRecord): Promise<void>;
+  /** Per-name stats for people (not bots), most wins first. */
+  stats(): Promise<PlayerStats[]>;
   /** Throws if the store is unreachable. */
   ping(): Promise<void>;
   close(): Promise<void>;
@@ -41,6 +124,7 @@ export class MemoryStore implements RoomStore {
   readonly kind = 'memory';
   private readonly rooms = new Map<string, string>();
   readonly games: GameRecord[] = [];
+  readonly hands: HandRecord[] = [];
 
   async init(): Promise<void> {}
 
@@ -77,6 +161,14 @@ export class MemoryStore implements RoomStore {
     this.games.push(game);
   }
 
+  async recordHand(hand: HandRecord): Promise<void> {
+    this.hands.push(hand);
+  }
+
+  async stats(): Promise<PlayerStats[]> {
+    return aggregateStats(this.games, this.hands);
+  }
+
   async ping(): Promise<void> {}
   async close(): Promise<void> {}
 }
@@ -101,7 +193,44 @@ CREATE TABLE IF NOT EXISTS games (
   hands       integer NOT NULL,
   players     jsonb NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS hands (
+  id          bigserial PRIMARY KEY,
+  room_code   text NOT NULL,
+  played_at   timestamptz NOT NULL,
+  hand_number integer NOT NULL,
+  bidder      text NOT NULL,
+  bid         text NOT NULL,
+  made        boolean NOT NULL
+);
 `;
+
+/** Same rules as aggregateStats(), done in the database. */
+const STATS_SQL = `
+WITH seats AS (
+  SELECT p.value->>'name' AS name, g.finished_at AS at, ((p.idx - 1) % 2) = g.winner AS won
+  FROM games g, jsonb_array_elements(g.players) WITH ORDINALITY AS p(value, idx)
+  WHERE NOT (p.value->>'bot')::boolean AND p.value->>'name' <> '?'
+),
+events AS (
+  SELECT lower(btrim(name)) AS key, name, at, 1 AS games, won::int AS wins,
+         0 AS bids, 0 AS bids_made, 0 AS outs, 0 AS outs_made
+  FROM seats
+  UNION ALL
+  SELECT lower(btrim(bidder)), bidder, played_at, 0, 0,
+         1, made::int, (bid = 'out')::int, (bid = 'out' AND made)::int
+  FROM hands
+)
+SELECT (array_agg(name ORDER BY at DESC))[1] AS name,
+       sum(games)::int AS games, sum(wins)::int AS wins,
+       sum(bids)::int AS bids, sum(bids_made)::int AS "bidsMade",
+       sum(outs)::int AS outs, sum(outs_made)::int AS "outsMade",
+       (extract(epoch FROM max(at)) * 1000)::float8 AS "lastPlayed"
+FROM events
+WHERE key <> ''
+GROUP BY key
+ORDER BY wins DESC, games DESC, "bidsMade" DESC, name
+LIMIT ${STATS_LIMIT}`;
 
 export class PostgresStore implements RoomStore {
   readonly kind = 'postgres';
@@ -179,6 +308,19 @@ export class PostgresStore implements RoomStore {
         JSON.stringify(g.players),
       ],
     );
+  }
+
+  async recordHand(h: HandRecord): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO hands (room_code, played_at, hand_number, bidder, bid, made)
+       VALUES ($1, to_timestamp($2 / 1000.0), $3, $4, $5, $6)`,
+      [h.roomCode, h.playedAt, h.handNumber, h.bidder, String(h.bid), h.made],
+    );
+  }
+
+  async stats(): Promise<PlayerStats[]> {
+    const r = await this.pool.query<PlayerStats>(STATS_SQL);
+    return r.rows;
   }
 
   async ping(): Promise<void> {

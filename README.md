@@ -37,6 +37,8 @@ Railway provides `PORT` automatically. Other settings:
 - `DATABASE_URL`: Postgres connection string. Games are saved there and survive restarts and redeploys. Without it, games live in memory only. On Railway, set it to `${{Postgres.DATABASE_URL}}`.
 - `BOT_DELAY_MS` (default 900): how long bots pause before moving.
 
-Database tests run when `TEST_DATABASE_URL` points at a Postgres you don't mind being wiped. They drop and recreate the `rooms` and `games` tables.
+Database tests run when `TEST_DATABASE_URL` points at a Postgres you don't mind being wiped. They drop and recreate the `rooms`, `games` and `hands` tables.
+
+Stats are served as JSON from `GET /api/stats` and shown at `/stats`.
 
 The original 2022 version is preserved in git history (tag `legacy-2022`).

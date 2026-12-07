@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { addBots, autoplay, createGame } from './helpers';
 
 test('one person plays a whole game against three bots', async ({ page }) => {
-  await createGame(page, 'Tyler');
+  await createGame(page, 'Gramps');
   await addBots(page, [1, 2, 3]);
   await page.getByRole('button', { name: 'Start game' }).click();
   await expect(page.getByTestId('scores')).toBeVisible();
@@ -13,6 +13,14 @@ test('one person plays a whole game against three bots', async ({ page }) => {
   await expect(page.getByTestId('hand-summary')).toContainText(/win/);
   const scores = await page.getByTestId('scores').innerText();
   expect(scores.match(/-?\d+/g)!.some((n) => Number(n) >= 21)).toBe(true);
+
+  // The finished game shows up in the stats, and Back returns to the table.
+  await page.getByRole('button', { name: "See everyone's stats" }).click();
+  const row = page.getByTestId('stats-row').filter({ hasText: 'Gramps' });
+  await expect(row).toContainText('YOU');
+  await expect(row).toContainText('1 game');
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByTestId('scores')).toBeVisible();
 
   // Play again starts a fresh game at 0–0.
   await page.getByRole('button', { name: 'Play again' }).click();
@@ -116,4 +124,28 @@ test('picking trump does not re-deal (re-create) the cards in your hand', async 
   const count = await hand.count();
   await page.getByRole('group', { name: 'Trump suit' }).getByRole('button').first().click();
   await expect(page.getByTestId('hand').locator('[data-original]')).toHaveCount(count);
+});
+
+test('the app can be installed to the home screen', async ({ page }) => {
+  await page.goto('/');
+  const manifest = await (await page.request.get('/manifest.webmanifest')).json();
+  expect(manifest).toMatchObject({ name: 'Setback', display: 'standalone', start_url: '/' });
+  for (const icon of manifest.icons as { src: string }[]) {
+    expect((await page.request.get(icon.src)).status()).toBe(200);
+  }
+  expect((await page.request.get('/apple-touch-icon.png')).status()).toBe(200);
+  // Chrome's own check: what it uses to decide whether to offer "Install app".
+  const cdp = await page.context().newCDPSession(page);
+  await expect
+    .poll(async () => (await cdp.send('Page.getInstallabilityErrors')).installabilityErrors)
+    .toEqual([]);
+});
+
+test('stats load on their own page', async ({ page }) => {
+  await page.goto('/stats');
+  await expect(page.getByRole('heading', { name: 'Stats' })).toBeVisible();
+  await expect(page.getByText("Bots aren't counted.")).toBeVisible();
+  // Opened directly, Back goes home rather than leaving the site.
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByRole('button', { name: 'Start a new game' })).toBeVisible();
 });

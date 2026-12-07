@@ -69,9 +69,14 @@ export function Home() {
         </form>
       </Panel>
 
-      <Button variant="ghost" onClick={() => navigate('/rules')}>
-        How to play
-      </Button>
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="ghost" onClick={() => navigate('/rules')}>
+          How to play
+        </Button>
+        <Button variant="ghost" onClick={() => navigate('/stats')}>
+          Stats
+        </Button>
+      </div>
     </main>
   );
 }

@@ -1,3 +1,4 @@
+import { navigate } from '../lib/router';
 import {
   type BidChoice,
   type Card as CardT,
@@ -418,6 +419,11 @@ export function HandSummary({ room }: { room: RoomView }) {
             ) : (
               <Button onClick={() => void act({ type: 'nextHand' })}>Next hand</Button>
             ))}
+          {over && (
+            <Button variant="ghost" onClick={() => navigate('/stats')}>
+              See everyone's stats
+            </Button>
+          )}
         </div>
       </Panel>
     </Overlay>

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Card } from '../components/Card';
 import { Button, Panel } from '../components/ui';
+import { goBack } from '../lib/router';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -17,7 +18,7 @@ export function Rules() {
     <main className="mx-auto flex max-w-md flex-col gap-3 p-4 pb-10">
       <header className="flex items-center justify-between">
         <h1 className="text-2xl font-black">How to play</h1>
-        <Button variant="secondary" onClick={() => history.back()}>
+        <Button variant="secondary" onClick={goBack}>
           Back
         </Button>
       </header>

@@ -22,6 +22,13 @@ describe('server', () => {
     expect(res.json()).toEqual({ ok: true, store: 'memory', rooms: 0 });
   });
 
+  it('serves stats as JSON, never cached', async () => {
+    const res = await app.fastify.inject({ method: 'GET', url: '/api/stats' });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.json()).toEqual({ players: [] });
+  });
+
   it('accepts socket connections', async () => {
     const socket = connect(url, { transports: ['websocket'] });
     await new Promise((resolve) => socket.once('connect', () => resolve(null)));

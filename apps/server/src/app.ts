@@ -5,6 +5,7 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { Server } from 'socket.io';
 import { type RoomManagerOptions, RoomManager } from './rooms.js';
+import type { StatsReply } from '@setback/protocol';
 import { storeFromEnv } from './store.js';
 import { type GameServer, type RateLimit, attachSocketHandlers, broadcastRoom } from './socket.js';
 
@@ -49,6 +50,16 @@ export async function buildApp(opts: AppOptions = {}): Promise<App> {
     }
   });
 
+  fastify.get('/api/stats', async (_req, reply): Promise<StatsReply | void> => {
+    reply.header('Cache-Control', 'no-store');
+    try {
+      return { players: await store.stats() };
+    } catch (e) {
+      fastify.log.error({ err: e }, 'stats query failed');
+      return reply.code(503).send({ error: 'Stats are unavailable right now.' });
+    }
+  });
+
   if (existsSync(WEB_DIST)) {
     await fastify.register(fastifyStatic, {
       root: WEB_DIST,
@@ -66,7 +77,8 @@ export async function buildApp(opts: AppOptions = {}): Promise<App> {
       if (
         (req.method === 'GET' || req.method === 'HEAD') &&
         !looksLikeFile &&
-        !path.startsWith('/socket.io')
+        !path.startsWith('/socket.io') &&
+        !path.startsWith('/api/')
       ) {
         return reply.sendFile('index.html');
       }

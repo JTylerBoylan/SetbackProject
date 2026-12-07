@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import type { GameEvent } from '@setback/engine';
+import type { GameEvent, HandResult } from '@setback/engine';
 import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from '@setback/protocol';
 import { type Member, type RoomSnapshot, Room } from './room.js';
 import { type RoomStore, MemoryStore } from './store.js';
@@ -106,7 +106,10 @@ export class RoomManager {
     room.version += 1;
     room.updatedAt = this.now();
     this.persist(room);
-    for (const e of events) if (e.type === 'gameWon') this.recordGame(room, e.team);
+    for (const e of events) {
+      if (e.type === 'handScored') this.recordHand(room, e.result);
+      if (e.type === 'gameWon') this.recordGame(room, e.team);
+    }
     this.onUpdate(room, events);
     this.scheduleBot(room);
   }
@@ -154,6 +157,26 @@ export class RoomManager {
     this.rooms.set(room.code, room);
     this.onUpdate(room, []);
     this.scheduleBot(room);
+  }
+
+  /** Remember a person's bid and whether they made it. Bots' bids aren't tracked. */
+  private recordHand(room: Room, result: HandResult): void {
+    const occupant = room.seats[result.bidder];
+    if (occupant?.kind !== 'human') return;
+    const name = room.members.get(occupant.memberId)?.name;
+    if (!name) return;
+    this.store
+      .recordHand({
+        roomCode: room.code,
+        playedAt: this.now(),
+        handNumber: result.handNumber,
+        bidder: name,
+        bid: result.bid,
+        made: result.made,
+      })
+      .catch((e: unknown) => {
+        console.error(`Failed to record hand for ${room.code}:`, (e as Error).message);
+      });
   }
 
   private recordGame(room: Room, winner: 0 | 1): void {
