@@ -14,6 +14,7 @@
   "dependencies": {
     "@fastify/static": "^11.0.0",
     "@setback/engine": "workspace:*",
+    "@setback/protocol": "workspace:*",
     "fastify": "^5.12.8",
     "socket.io": "^4.8.4",
     "zod": "^4.6.7"

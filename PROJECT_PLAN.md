@@ -181,7 +181,7 @@ Sizes are rough estimates of effort, not calendar time.
   - Property tests: 53 unique cards are always conserved; every hand ends with exactly 6 tricks; points awarded are never more than 6; a random-legal-move simulator completes 10k games without throwing.
 - **Done when:** 100% branch coverage on scoring and legality.
 
-### M2: Server & rooms (M)
+### M2: Server & rooms (M). ✅ Done
 
 - Room lifecycle: create (code), join or seat, leave, abandoned-room cleanup (TTL).
 - Session token stored in `localStorage`, mapped to a seat, used for reconnects.
@@ -263,4 +263,11 @@ Sizes are rough estimates of effort, not calendar time.
   - High and Low are scored separately, so a single natural trump can earn both points. (The old code counted it once.)
   - If the deck runs out during the refill, the discards are shuffled back in. (The old code would have dealt `undefined`.)
   - A bidder holding no trump at the opening lead may lead anything. (The old code locked up.)
-- ⏭️ **Next:** M2 (server rooms and reconnects), then M3 (table UI).
+- ✅ **M2:** rooms, seats, reconnects, bots and validation are in `apps/server`, with message types in `packages/protocol`. There are 25 server tests, including full games played over real sockets. A full game against bots also ran inside the production Docker image.
+  - **Rooms:** 4-letter codes. Joining players fill free seats automatically, and anyone extra watches as a spectator.
+  - **Reconnects:** each browser keeps a secret token. Rejoining with it restores the same seat and hand.
+  - **Bots:** they can fill empty seats in the lobby. Mid-game, they can take over for a player who has dropped off, and that player can take the seat back when they return.
+  - **Safety:** every message is checked against a schema, each connection is rate-limited, and rooms nobody is connected to are deleted after 6 hours.
+  - **Saving:** rooms are saved through a `RoomStore` interface after every change and restored on startup. It is in-memory for now; Postgres plugs in at M5.
+  - **Config:** `BOT_DELAY_MS` sets how long a bot pauses before moving (default 900 ms).
+- ⏭️ **Next:** M3 (table UI).

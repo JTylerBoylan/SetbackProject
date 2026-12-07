@@ -7,7 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "pnpm --filter @setback/engine build && pnpm -r --parallel --filter ./apps/* dev",
+    "dev": "pnpm --filter @setback/engine --filter @setback/protocol build && pnpm -r --parallel --filter ./apps/* dev",
     "build": "pnpm -r build",
     "start": "node apps/server/dist/index.js",
     "test": "pnpm -r test",

@@ -19,13 +19,13 @@ describe('server', () => {
   it('responds to /healthz', async () => {
     const res = await app.fastify.inject({ method: 'GET', url: '/healthz' });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ ok: true });
+    expect(res.json()).toEqual({ ok: true, rooms: 0 });
   });
 
   it('accepts socket connections', async () => {
     const socket = connect(url, { transports: ['websocket'] });
-    const msg = await new Promise((resolve) => socket.once('hello', resolve));
-    expect(msg).toEqual({ message: 'Setback server is alive' });
+    await new Promise((resolve) => socket.once('connect', () => resolve(null)));
+    expect(socket.connected).toBe(true);
     socket.close();
   });
 });
