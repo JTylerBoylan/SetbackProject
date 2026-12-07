@@ -197,7 +197,7 @@ Sizes are rough estimates of effort, not calendar time.
 - Mobile portrait layout first, desktop second. Basic accessibility (focusable cards, ARIA labels).
 - **Done when:** the family can play a full game on phones on a local network.
 
-### M4: Deploy to Railway (S)
+### M4: Deploy to Railway (S). ✅ Done
 
 - Multi-stage Dockerfile: build engine, web and server, then a slim runtime image running `node apps/server/dist`.
 - Server listens on `process.env.PORT`. `railway.json` sets the healthcheck path to `/healthz` and a restart policy.
@@ -285,4 +285,7 @@ Sizes are rough estimates of effort, not calendar time.
     - two people joining by link
     - reloading the page mid-game
     - a bad room code
-- ⏭️ **Next:** M4. Create the Railway project, connect the repo and generate a domain. The Dockerfile and `railway.json` are ready.
+- ✅ **M4:** the app is live at **https://setback.jtboylan.io** (Railway, custom domain).
+  - **Checked:** `/healthz`, the deployed build matching the latest commit, and 404s for missing files.
+  - **Browser tests against the live site:** joining by link and playing a hand, reloading mid-game, and a bad room code.
+- ⏭️ **Next:** M5 (Postgres) so a redeploy no longer ends games in progress, then M6 polish.
