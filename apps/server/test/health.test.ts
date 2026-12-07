@@ -29,3 +29,16 @@ describe('server', () => {
     socket.close();
   });
 });
+
+describe('static files', () => {
+  it('serves the app for page routes but 404s for missing files', async () => {
+    const { existsSync } = await import('node:fs');
+    const { WEB_DIST } = await import('../src/app.js');
+    if (!existsSync(WEB_DIST)) return; // web not built in this run
+    const page = await app.fastify.inject({ method: 'GET', url: '/r/ABCD' });
+    expect(page.statusCode).toBe(200);
+    expect(page.headers['content-type']).toContain('text/html');
+    const missing = await app.fastify.inject({ method: 'GET', url: '/assets/nope.js' });
+    expect(missing.statusCode).toBe(404);
+  });
+});

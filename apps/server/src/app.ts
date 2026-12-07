@@ -39,10 +39,24 @@ export async function buildApp(opts: AppOptions = {}): Promise<App> {
   fastify.get('/healthz', async () => ({ ok: true, rooms: rooms.rooms.size }));
 
   if (existsSync(WEB_DIST)) {
-    await fastify.register(fastifyStatic, { root: WEB_DIST, wildcard: false });
-    // SPA fallback: any unknown GET (e.g. /r/ABCD) serves index.html.
+    await fastify.register(fastifyStatic, {
+      root: WEB_DIST,
+      // Hashed build assets never change, so let browsers cache them for a long time.
+      setHeaders: (res, path) => {
+        if (path.includes('/assets/'))
+          res.header('Cache-Control', 'public, max-age=31536000, immutable');
+        else res.header('Cache-Control', 'no-cache');
+      },
+    });
+    // SPA fallback: page routes like /r/ABCD serve index.html. Missing files stay 404s.
     fastify.setNotFoundHandler((req, reply) => {
-      if (req.method === 'GET' && !req.url.startsWith('/socket.io')) {
+      const path = req.url.split('?')[0] ?? '';
+      const looksLikeFile = /\.[a-z0-9]+$/i.test(path);
+      if (
+        (req.method === 'GET' || req.method === 'HEAD') &&
+        !looksLikeFile &&
+        !path.startsWith('/socket.io')
+      ) {
         return reply.sendFile('index.html');
       }
       return reply.code(404).send({ error: 'Not found' });
@@ -52,8 +66,7 @@ export async function buildApp(opts: AppOptions = {}): Promise<App> {
   io = new Server(fastify.server, {
     serveClient: false,
     maxHttpBufferSize: 16 * 1024,
-    // Phones drop connections when the screen locks; give them a while to come back.
-    connectionStateRecovery: { maxDisconnectionDuration: 2 * 60 * 1000 },
+    // Clients re-join with their token after any reconnect, so no session recovery is needed.
   });
   attachSocketHandlers(io, rooms, opts.rateLimit);
 

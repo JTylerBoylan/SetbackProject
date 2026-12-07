@@ -18,7 +18,8 @@ See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the full rules and the roadmap.
 corepack enable
 pnpm install
 pnpm dev        # server on :3000, client on :5173 (proxied)
-pnpm test       # all tests
+pnpm test       # unit + integration tests
+pnpm build && pnpm e2e   # browser tests (Playwright)
 pnpm lint && pnpm typecheck
 ```
 

@@ -12,9 +12,9 @@ import {
   SUITS,
 } from '@setback/engine';
 
-export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I or O
-export const ROOM_CODE_LENGTH = 4;
-export const MAX_NAME_LENGTH = 20;
+import { MAX_NAME_LENGTH, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from './constants.js';
+
+export * from './constants.js';
 
 /* ---------------- client → server ---------------- */
 

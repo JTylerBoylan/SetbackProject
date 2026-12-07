@@ -1,29 +1,30 @@
-import { useEffect, useState } from 'react';
-import { io } from 'socket.io-client';
-import { FULL_DECK, cardName } from '@setback/engine';
+import { roomCodeFromPath, usePath } from './lib/router';
+import { Home } from './screens/Home';
+import { RoomScreen } from './screens/RoomScreen';
+import { useStore } from './store';
 
-/** M0 placeholder: proves the client builds, imports the shared engine and reaches the server. */
 export function App() {
-  const [status, setStatus] = useState('connecting…');
-
-  useEffect(() => {
-    const socket = io();
-    socket.on('hello', (msg: { message: string }) => setStatus(msg.message));
-    socket.on('connect_error', () => setStatus('cannot reach server'));
-    return () => {
-      socket.close();
-    };
-  }, []);
+  const path = usePath();
+  const code = roomCodeFromPath(path);
+  const connected = useStore((s) => s.connected);
+  const toast = useStore((s) => s.toast);
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-4 p-6 text-center">
-      <h1 className="text-5xl font-bold tracking-tight">Setback</h1>
-      <p className="text-green-200">
-        Coming soon — {FULL_DECK.length} cards, one {cardName('JK')}.
-      </p>
-      <p className="rounded bg-green-950/60 px-3 py-1 text-sm" data-testid="status">
-        {status}
-      </p>
-    </main>
+    <>
+      {code ? <RoomScreen code={code} /> : <Home />}
+      {!connected && (
+        <div className="fixed top-0 right-0 left-0 z-30 bg-amber-500 py-1 text-center text-sm font-semibold text-amber-950">
+          Reconnecting…
+        </div>
+      )}
+      {toast && (
+        <div
+          role="alert"
+          className="fixed bottom-24 left-1/2 z-40 -translate-x-1/2 rounded-xl bg-red-600 px-4 py-2 text-center font-semibold shadow-xl"
+        >
+          {toast.text}
+        </div>
+      )}
+    </>
   );
 }

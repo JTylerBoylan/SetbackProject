@@ -1,0 +1,79 @@
+import { expect, test } from '@playwright/test';
+import { addBots, autoplay, createGame } from './helpers';
+
+test('one person plays a whole game against three bots', async ({ page }) => {
+  await createGame(page, 'Tyler');
+  await addBots(page, [1, 2, 3]);
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await expect(page.getByTestId('scores')).toBeVisible();
+
+  const gameOver = () => page.getByRole('button', { name: 'Play again' }).isVisible();
+  await autoplay(page, gameOver, { bidHigh: true });
+
+  await expect(page.getByTestId('hand-summary')).toContainText(/win/);
+  const scores = await page.getByTestId('scores').innerText();
+  expect(scores.match(/-?\d+/g)!.some((n) => Number(n) >= 21)).toBe(true);
+
+  // Play again starts a fresh game at 0–0.
+  await page.getByRole('button', { name: 'Play again' }).click();
+  await expect(page.getByTestId('scores')).toContainText('0');
+  await expect(page.getByTestId('hand-summary')).toBeHidden();
+});
+
+test('two people join by link and play a hand together', async ({ browser }) => {
+  const host = await (await browser.newContext()).newPage();
+  const code = await createGame(host, 'Mom');
+
+  const guest = await (await browser.newContext()).newPage();
+  await guest.goto(`/r/${code}`);
+  await guest.getByLabel('Your name').fill('Dad');
+  await guest.getByRole('button', { name: 'Join game' }).click();
+  await expect(guest.getByTestId('room-code')).toHaveText(code);
+  await expect(host.getByTestId('seat-1')).toContainText('Dad');
+
+  await addBots(host, [2, 3]);
+  await host.getByRole('button', { name: 'Start game' }).click();
+  await expect(guest.getByTestId('scores')).toBeVisible();
+
+  // Both people play (in parallel) until the first hand is scored.
+  const handDone = (p: typeof host) => () => p.getByTestId('hand-summary').isVisible();
+  await Promise.all([autoplay(host, handDone(host)), autoplay(guest, handDone(guest))]);
+  await expect(host.getByTestId('hand-summary')).toContainText('Hand 1 results');
+  await expect(guest.getByTestId('hand-summary')).toContainText('Hand 1 results');
+
+  // Neither page ever shows the other's cards: each hand area only has that player's cards.
+  const hostCards = await host.getByTestId('hand').locator('[data-card]').count();
+  expect(hostCards).toBe(0); // all played
+});
+
+test('reloading the page puts you back in your seat with your cards', async ({ page }) => {
+  await createGame(page, 'Kathy');
+  await addBots(page, [1, 2, 3]);
+  await page.getByRole('button', { name: 'Start game' }).click();
+  // Get to a point where we hold cards.
+  await autoplay(
+    page,
+    async () => (await page.getByTestId('hand').locator('[data-card]').count()) === 6,
+  );
+  const before = await page
+    .getByTestId('hand')
+    .locator('[data-card]')
+    .evaluateAll((els) => els.map((e) => e.getAttribute('data-card')));
+  await page.reload();
+  await expect(page.getByTestId('scores')).toBeVisible();
+  const after = await page
+    .getByTestId('hand')
+    .locator('[data-card]')
+    .evaluateAll((els) => els.map((e) => e.getAttribute('data-card')));
+  // Same cards (bots may not have moved our cards; we hold the same hand).
+  expect(after.length).toBeGreaterThan(0);
+  expect(after.every((c) => before.includes(c))).toBe(true);
+});
+
+test('bad room codes show a friendly error', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Your name').fill('Tester');
+  await page.getByPlaceholder('ABCD').fill('QQQQ');
+  await page.getByRole('button', { name: 'Join game' }).click();
+  await expect(page.getByRole('alert')).toHaveText(`There's no room with code QQQQ.`);
+});

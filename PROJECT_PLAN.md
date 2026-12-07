@@ -189,7 +189,7 @@ Sizes are rough estimates of effort, not calendar time.
 - Rate limiting and basic abuse guards: max room count, message size limits.
 - **Done when:** a scripted 4-client test plays a full game over real sockets.
 
-### M3: Web client (L)
+### M3: Web client (L). ✅ Done
 
 - Screens: Home (create/join), Lobby (seats and teams, share link), Table, Hand summary, Game over.
 - Table: own hand at the bottom, partner at the top, opponents on the sides; trick area, scoreboard, current bid/trump, turn highlight.
@@ -270,4 +270,19 @@ Sizes are rough estimates of effort, not calendar time.
   - **Safety:** every message is checked against a schema, each connection is rate-limited, and rooms nobody is connected to are deleted after 6 hours.
   - **Saving:** rooms are saved through a `RoomStore` interface after every change and restored on startup. It is in-memory for now; Postgres plugs in at M5.
   - **Config:** `BOT_DELAY_MS` sets how long a bot pauses before moving (default 900 ms).
-- ⏭️ **Next:** M3 (table UI).
+- ✅ **M3:** the phone-first React client is in `apps/web`.
+  - **Screens:** home (create or join by code), join by link (`/r/CODE`), lobby (seats by team, invite link, bots), the table, hand results, and game over with "Play again".
+  - **Table:** your hand is at the bottom, your partner at the top, and opponents on the left and right. The trick is in the middle, and the last trick stays visible until the next lead. Badges show the dealer, bids and the high bid; the header shows the trump suit and the score.
+  - **Playing cards:** illegal cards are dimmed. Tap a card once to pick it, then tap again (or press "Play this card") to play it.
+  - **Bidder's turn:** the bidder sees how many trump each suit would give them, and taps the extra trump to discard.
+  - **Ongoing hand:** shows who has captured the Jack, Off-Jack and Joker so far. This was the old TODO.
+  - **Game log:** in the ☰ menu.
+  - **Connections:** a "Reconnecting…" banner appears when the connection drops, and the client rejoins automatically.
+  - **Mid-game seats:** you can take a seat from a bot or an absent player, or swap a bot in for someone who has dropped off.
+  - **Layout:** checked on iPhone SE, iPhone 13 and Pixel 7 screen sizes. The table never needs scrolling; the lobby scrolls slightly on the iPhone SE.
+  - **Tests:** 7 client unit tests, plus 4 Playwright end-to-end tests in `e2e/`, which now run in CI:
+    - a full game against bots
+    - two people joining by link
+    - reloading the page mid-game
+    - a bad room code
+- ⏭️ **Next:** M4. Create the Railway project, connect the repo and generate a domain. The Dockerfile and `railway.json` are ready.
