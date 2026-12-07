@@ -91,7 +91,8 @@ export function attachSocketHandlers(
       if (!cur) return;
       void socket.leave(`room:${cur.room.code}`);
       cur.room.disconnect(cur.memberId, socket.id, rooms.now());
-      rooms.changed(cur.room);
+      // During shutdown everything has already been saved; just let go.
+      if (!rooms.closing) rooms.changed(cur.room);
     };
 
     const attach = (room: Room, memberId: string): void => {
@@ -104,14 +105,17 @@ export function attachSocketHandlers(
     /** Wrap a handler: rate limit, then run it and send the result to the ack callback. */
     const on = <A extends unknown[]>(
       event: keyof ClientToServerEvents & string,
-      fn: (...args: A) => Result<unknown>,
+      fn: (...args: A) => Result<unknown> | Promise<Result<unknown>>,
     ): void => {
-      socket.on(event as never, (...raw: unknown[]) => {
+      socket.on(event as never, async (...raw: unknown[]) => {
         const ack = raw[raw.length - 1];
         const args = (typeof ack === 'function' ? raw.slice(0, -1) : raw) as A;
         if (!allow(socket, limit)) return reply(ack, { ok: false, error: 'Slow down a little!' });
+        if (rooms.closing) {
+          return reply(ack, { ok: false, error: 'The server is restarting. Reconnecting…' });
+        }
         try {
-          reply(ack, fn(...args));
+          reply(ack, await fn(...args));
         } catch (e) {
           console.error(`Error handling ${event}`, e);
           reply(ack, { ok: false, error: 'Something went wrong.' });
@@ -132,11 +136,11 @@ export function attachSocketHandlers(
       };
     };
 
-    on('room:create', (req: unknown): Result<JoinedReply> => {
+    on('room:create', async (req: unknown): Promise<Result<JoinedReply>> => {
       const p = parse(createRoomSchema, req);
       if (!p.ok) return p;
       detach();
-      const created = rooms.create(p.value.name, p.value.token);
+      const created = await rooms.create(p.value.name, p.value.token);
       if ('error' in created) return { ok: false, error: created.error };
       attach(created.room, created.member.id);
       rooms.changed(created.room);
@@ -150,10 +154,10 @@ export function attachSocketHandlers(
       };
     });
 
-    on('room:join', (req: unknown): Result<JoinedReply> => {
+    on('room:join', async (req: unknown): Promise<Result<JoinedReply>> => {
       const p = parse(joinRoomSchema, req);
       if (!p.ok) return p;
-      const room = rooms.get(p.value.code);
+      const room = await rooms.load(p.value.code);
       if (!room) return { ok: false, error: `There's no room with code ${p.value.code}.` };
       if (room.members.size >= 16 && !(p.value.token && room.memberByToken(p.value.token))) {
         return { ok: false, error: 'That room is full.' };

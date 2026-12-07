@@ -19,7 +19,7 @@ describe('server', () => {
   it('responds to /healthz', async () => {
     const res = await app.fastify.inject({ method: 'GET', url: '/healthz' });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ ok: true, rooms: 0 });
+    expect(res.json()).toEqual({ ok: true, store: 'memory', rooms: 0 });
   });
 
   it('accepts socket connections', async () => {

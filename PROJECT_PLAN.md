@@ -208,7 +208,7 @@ Sizes are rough estimates of effort, not calendar time.
 - Make sure the Railway domain allows WebSockets (it does by default) and that **sticky sessions are not needed**, because v1 runs a single replica.
 - **Done when:** a public URL is live, deploys happen on merge, and the healthcheck passes.
 
-### M5: Persistence & resilience (M)
+### M5: Persistence & resilience (M). ✅ Done
 
 - Add the Postgres plugin on Railway (`DATABASE_URL`). Drizzle schema: `rooms(code, state jsonb, version, updated_at)` and `games(...)` for history.
 - Save state after each action; load active rooms at boot. A redeploy in the middle of a game becomes a reconnect blip.
@@ -288,4 +288,14 @@ Sizes are rough estimates of effort, not calendar time.
 - ✅ **M4:** the app is live at **https://setback.jtboylan.io** (Railway, custom domain).
   - **Checked:** `/healthz`, the deployed build matching the latest commit, and 404s for missing files.
   - **Browser tests against the live site:** joining by link and playing a hand, reloading mid-game, and a bad room code.
-- ⏭️ **Next:** M5 (Postgres) so a redeploy no longer ends games in progress, then M6 polish.
+- ✅ **M5:** rooms are saved to Postgres whenever `DATABASE_URL` is set, so a redeploy no longer ends games. Without it, the server falls back to memory.
+  - **Database:** the plain `pg` driver instead of Drizzle, because it is a single table of JSON snapshots. Tables are created on startup, retrying while the database comes up.
+  - **Saving:** each room is saved after every change. Saves for one room never overlap, and each save carries a version, so an older write can never replace a newer one.
+  - **Loading:** rooms load from the database the first time someone opens them, so a freshly started server never works from a stale copy.
+  - **Overlapping deploys:** if two servers briefly run at once and one loses a race, it reloads the newer state instead of overwriting it.
+  - **Shutdown on SIGTERM:** the server stops accepting moves, saves every room, then disconnects players. They reconnect to the new server and continue.
+  - **Health check:** `/healthz` checks the database and returns 503 if it is unreachable, so a deploy that can't reach Postgres never goes live.
+  - **Cleanup:** idle rooms are removed from memory and from the database after 6 hours.
+  - **Game history:** finished games are recorded in a `games` table, ready for stats in M7.
+  - **Tests:** 14 new tests. They cover the store rules against both memory and real Postgres, ordered saves, race recovery, recording finished games, flushing on shutdown, a full restart that keeps the game, and the 503 health check. CI now runs a Postgres service.
+- ⏭️ **Next:** M6 (polish: animations, sounds, better bots).

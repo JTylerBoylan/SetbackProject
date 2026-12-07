@@ -5,6 +5,7 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { Server } from 'socket.io';
 import { type RoomManagerOptions, RoomManager } from './rooms.js';
+import { storeFromEnv } from './store.js';
 import { type GameServer, type RateLimit, attachSocketHandlers, broadcastRoom } from './socket.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -27,16 +28,26 @@ export interface AppOptions extends Omit<RoomManagerOptions, 'onUpdate' | 'onDel
 export async function buildApp(opts: AppOptions = {}): Promise<App> {
   const fastify = Fastify({ logger: opts.logger ?? false });
 
+  const store = opts.store ?? storeFromEnv();
+  await store.init();
+  fastify.log.info({ store: store.kind }, 'room store ready');
+
   // eslint-disable-next-line prefer-const
   let io: GameServer;
   const rooms = new RoomManager({
     ...opts,
+    store,
     onUpdate: (room, events) => broadcastRoom(io, room, events),
   });
-  const restored = await rooms.restore();
-  if (restored) fastify.log.info({ restored }, 'restored rooms');
 
-  fastify.get('/healthz', async () => ({ ok: true, rooms: rooms.rooms.size }));
+  fastify.get('/healthz', async (_req, reply) => {
+    try {
+      await store.ping();
+      return { ok: true, store: store.kind, rooms: rooms.rooms.size };
+    } catch {
+      return reply.code(503).send({ ok: false, store: store.kind, error: 'database unreachable' });
+    }
+  });
 
   if (existsSync(WEB_DIST)) {
     await fastify.register(fastifyStatic, {
@@ -70,13 +81,18 @@ export async function buildApp(opts: AppOptions = {}): Promise<App> {
   });
   attachSocketHandlers(io, rooms, opts.rateLimit);
 
-  const sweep = setInterval(() => rooms.sweep(), opts.sweepIntervalMs ?? 10 * 60 * 1000);
+  const sweep = setInterval(() => void rooms.sweep(), opts.sweepIntervalMs ?? 10 * 60 * 1000);
   sweep.unref();
 
-  fastify.addHook('onClose', async () => {
+  // Shutdown order matters: stop changes and save everything *before* players are disconnected,
+  // so when they reconnect (to the next server) it loads the latest state.
+  fastify.addHook('preClose', async () => {
     clearInterval(sweep);
     await rooms.close();
     await io.close();
+  });
+  fastify.addHook('onClose', async () => {
+    if (!opts.store) await store.close(); // a store passed in is owned by the caller
   });
 
   return { fastify, io, rooms };

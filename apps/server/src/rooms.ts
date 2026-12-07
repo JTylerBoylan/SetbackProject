@@ -1,7 +1,7 @@
 import { randomInt } from 'node:crypto';
 import type { GameEvent } from '@setback/engine';
 import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from '@setback/protocol';
-import { type Member, Room } from './room.js';
+import { type Member, type RoomSnapshot, Room } from './room.js';
 import { type RoomStore, MemoryStore } from './store.js';
 
 export interface RoomManagerOptions {
@@ -19,8 +19,14 @@ export interface RoomManagerOptions {
   onDelete?: (room: Room) => void;
 }
 
+/**
+ * Owns the rooms held in memory. The store is the source of truth across restarts:
+ * rooms are saved after every change and loaded back lazily the first time someone asks
+ * for them, so a freshly started server never works from a stale copy.
+ */
 export class RoomManager {
   readonly rooms = new Map<string, Room>();
+  private readonly loading = new Map<string, Promise<Room | undefined>>();
   private readonly botDelayMs: number;
   private readonly maxRooms: number;
   private readonly idleTtlMs: number;
@@ -29,6 +35,8 @@ export class RoomManager {
   private readonly seed: () => number;
   private readonly onUpdate: (room: Room, events: GameEvent[]) => void;
   private readonly onDelete: (room: Room) => void;
+  /** Set during shutdown: no more changes are accepted. */
+  closing = false;
 
   constructor(opts: RoomManagerOptions = {}) {
     this.botDelayMs = opts.botDelayMs ?? 900;
@@ -41,52 +49,133 @@ export class RoomManager {
     this.onDelete = opts.onDelete ?? (() => {});
   }
 
-  /** Load saved rooms (after a restart / redeploy). */
-  async restore(): Promise<number> {
-    const snapshots = await this.store.loadAll();
-    for (const s of snapshots) {
-      const room = Room.restore(s);
-      this.rooms.set(room.code, room);
-      this.scheduleBot(room);
-    }
-    return snapshots.length;
-  }
-
-  create(name: string, token?: string): { room: Room; member: Member } | { error: string } {
+  async create(
+    name: string,
+    token?: string,
+  ): Promise<{ room: Room; member: Member } | { error: string }> {
     if (this.rooms.size >= this.maxRooms) return { error: 'The server is full. Try again later.' };
     let code: string;
-    do {
+    for (;;) {
       code = Array.from(
         { length: ROOM_CODE_LENGTH },
         () => ROOM_CODE_ALPHABET[randomInt(ROOM_CODE_ALPHABET.length)],
       ).join('');
-    } while (this.rooms.has(code));
+      if (!this.rooms.has(code) && !this.loading.has(code) && !(await this.store.load(code))) break;
+    }
     const room = new Room(code, this.now());
     this.rooms.set(code, room);
     const member = room.join(name, token, this.now());
     return { room, member };
   }
 
+  /** A room already in memory. */
   get(code: string): Room | undefined {
     return this.rooms.get(code);
+  }
+
+  /** A room from memory, or loaded from the store if it was saved by an earlier server. */
+  async load(code: string): Promise<Room | undefined> {
+    const inMemory = this.rooms.get(code);
+    if (inMemory) return inMemory;
+    let pending = this.loading.get(code);
+    if (!pending) {
+      pending = this.store
+        .load(code)
+        .then((s) => (s ? this.adopt(s) : undefined))
+        .finally(() => this.loading.delete(code));
+      this.loading.set(code, pending);
+    }
+    return pending;
+  }
+
+  private adopt(snapshot: RoomSnapshot): Room {
+    const existing = this.rooms.get(snapshot.code);
+    if (existing) return existing;
+    const room = Room.restore(snapshot);
+    this.rooms.set(room.code, room);
+    this.scheduleBot(room);
+    return room;
   }
 
   /** Record a change: bump the version, save, notify clients and wake any bot. */
   changed(room: Room, events: GameEvent[] = []): void {
     room.version += 1;
     room.updatedAt = this.now();
-    void this.store.save(room.snapshot()).catch((e: unknown) => {
-      console.error(`Failed to save room ${room.code}`, e);
-    });
+    this.persist(room);
+    for (const e of events) if (e.type === 'gameWon') this.recordGame(room, e.team);
     this.onUpdate(room, events);
     this.scheduleBot(room);
   }
 
+  /** Save a room. Saves for one room never overlap; changes made meanwhile are saved right after. */
+  private persist(room: Room): void {
+    if (room.saving) {
+      room.dirty = true;
+      return;
+    }
+    room.saving = (async () => {
+      try {
+        do {
+          room.dirty = false;
+          const applied = await this.store.save(room.snapshot());
+          if (!applied) {
+            // Another server instance saved a newer version (overlapping deploys). Use theirs.
+            await this.reloadStale(room);
+            return;
+          }
+        } while (room.dirty);
+      } catch (e) {
+        console.error(`Failed to save room ${room.code}:`, (e as Error).message);
+        room.dirty = true; // try again with the next change
+      } finally {
+        room.saving = null;
+      }
+    })();
+  }
+
+  private async reloadStale(stale: Room): Promise<void> {
+    const fresh = await this.store.load(stale.code);
+    if (!fresh || this.rooms.get(stale.code) !== stale) return;
+    console.warn(
+      `Room ${stale.code} was changed elsewhere (v${fresh.version} vs v${stale.version}); reloading.`,
+    );
+    if (stale.botTimer) clearTimeout(stale.botTimer);
+    stale.botTimer = null;
+    const room = Room.restore(fresh);
+    // Keep the people connected here attached.
+    for (const [id, m] of stale.members) {
+      const nm = room.members.get(id);
+      if (nm) for (const sid of m.sockets) nm.sockets.add(sid);
+    }
+    this.rooms.set(room.code, room);
+    this.onUpdate(room, []);
+    this.scheduleBot(room);
+  }
+
+  private recordGame(room: Room, winner: 0 | 1): void {
+    const g = room.game!;
+    const record = {
+      roomCode: room.code,
+      finishedAt: this.now(),
+      winner,
+      scores: g.scores,
+      hands: g.handNumber,
+      players: room.seats.map((o) =>
+        o?.kind === 'bot'
+          ? { name: o.name, bot: true }
+          : { name: (o && room.members.get(o.memberId)?.name) ?? '?', bot: false },
+      ),
+    };
+    this.store.recordGame(record).catch((e: unknown) => {
+      console.error(`Failed to record game for ${room.code}:`, (e as Error).message);
+    });
+  }
+
   private scheduleBot(room: Room): void {
-    if (room.botTimer || !room.pendingBotAction()) return;
+    if (this.closing || room.botTimer || !room.pendingBotAction()) return;
     room.botTimer = setTimeout(() => {
       room.botTimer = null;
-      if (this.rooms.get(room.code) !== room) return;
+      if (this.closing || this.rooms.get(room.code) !== room) return;
       const r = room.botStep();
       if (!r) return;
       if (!r.ok) {
@@ -98,9 +187,9 @@ export class RoomManager {
     }, this.botDelayMs);
   }
 
-  /** Delete rooms nobody has been connected to for a while. */
-  sweep(): string[] {
-    const now = this.now();
+  /** Delete rooms nobody has been connected to for a while (in memory and in the store). */
+  async sweep(): Promise<string[]> {
+    const cutoff = this.now() - this.idleTtlMs;
     const removed: string[] = [];
     for (const room of this.rooms.values()) {
       if (room.hasConnectedMembers()) continue;
@@ -108,31 +197,47 @@ export class RoomManager {
         room.updatedAt,
         ...[...room.members.values()].map((m) => m.lastSeen),
       );
-      if (now - lastSeen > this.idleTtlMs) {
-        this.delete(room);
+      if (lastSeen < cutoff) {
+        await this.delete(room);
         removed.push(room.code);
       }
+    }
+    try {
+      await this.store.prune(cutoff);
+    } catch (e) {
+      console.error('Failed to prune old rooms:', (e as Error).message);
     }
     return removed;
   }
 
-  delete(room: Room): void {
+  async delete(room: Room): Promise<void> {
     if (room.botTimer) clearTimeout(room.botTimer);
     this.rooms.delete(room.code);
-    void this.store.delete(room.code);
     this.onDelete(room);
+    await this.store.delete(room.code).catch(() => {});
   }
 
   newSeed(): number {
     return this.seed();
   }
 
-  /** Stop timers and flush state (graceful shutdown). */
+  /** Graceful shutdown: stop accepting changes, stop bots, and make sure every room is saved. */
   async close(): Promise<void> {
+    this.closing = true;
     for (const room of this.rooms.values()) {
       if (room.botTimer) clearTimeout(room.botTimer);
       room.botTimer = null;
     }
-    await Promise.all([...this.rooms.values()].map((r) => this.store.save(r.snapshot())));
+    await Promise.all(
+      [...this.rooms.values()].map(async (room) => {
+        while (room.saving) await room.saving;
+        if (room.dirty) await this.store.save(room.snapshot()).catch(() => false);
+      }),
+    );
+  }
+
+  /** Wait for all in-flight saves (used by tests). */
+  async flush(): Promise<void> {
+    await Promise.all([...this.rooms.values()].map((r) => r.saving));
   }
 }

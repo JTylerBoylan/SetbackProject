@@ -55,6 +55,9 @@ export class Room {
   log: GameEvent[] = [];
   /** Pending bot move timer (owned by the RoomManager). */
   botTimer: ReturnType<typeof setTimeout> | null = null;
+  /** In-flight save (owned by the RoomManager), and whether another is needed after it. */
+  saving: Promise<void> | null = null;
+  dirty = false;
 
   constructor(code: string, now: number) {
     this.code = code;

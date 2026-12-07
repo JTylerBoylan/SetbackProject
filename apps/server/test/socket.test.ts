@@ -276,11 +276,13 @@ describe('rooms over sockets', () => {
 
     // Long bot delay so the bots (which resume after a restore) do not move before we look.
     const url2 = await startServer({ store, botDelayMs: 60_000 });
-    expect(app!.rooms.get(code)!.game).toEqual(before);
+    // Rooms are loaded lazily, when someone comes back to them.
+    expect(app!.rooms.get(code)).toBeUndefined();
     const back = new TestClient(url2);
     const r = await back.join(code, 'A', token);
     expect(r.room.you.seat).toBe(0);
     expect(r.room.status).toBe('playing');
+    expect(app!.rooms.get(code)!.game).toEqual(before);
   });
 
   it('cleans up rooms nobody is connected to', async () => {
@@ -288,11 +290,14 @@ describe('rooms over sockets', () => {
     const url = await startServer({ now: () => now, idleTtlMs: 1000 });
     const a = new TestClient(url);
     const { code } = await a.create('A');
-    expect(app!.rooms.sweep()).toEqual([]);
+    expect(await app!.rooms.sweep()).toEqual([]);
     a.socket.close();
     await new Promise((r) => setTimeout(r, 100));
     now += 5000;
-    expect(app!.rooms.sweep()).toEqual([code]);
+    expect(await app!.rooms.sweep()).toEqual([code]);
     expect(app!.rooms.get(code)).toBeUndefined();
+    expect(await app!.rooms.store.load(code)).toBeNull();
+    const again = new TestClient(url);
+    expect(await again.call('room:join', { code, name: 'B' })).toMatchObject({ ok: false });
   });
 });
