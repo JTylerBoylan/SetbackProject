@@ -380,6 +380,7 @@ export function RefillPanel() {
 
 export function HandSummary({ room }: { room: RoomView }) {
   const act = useStore((s) => s.act);
+  const leaveRoom = useStore((s) => s.leaveRoom);
   const g = room.game!;
   const r = g.lastHand!;
   const bidTeam = seatTeam(room, r.bidder);
@@ -458,6 +459,11 @@ export function HandSummary({ room }: { room: RoomView }) {
               onClick={() => navigate(room.players === 3 ? '/stats?players=3' : '/stats')}
             >
               See everyone's stats
+            </Button>
+          )}
+          {over && (
+            <Button variant="ghost" onClick={() => void leaveRoom()}>
+              Back to home
             </Button>
           )}
         </div>

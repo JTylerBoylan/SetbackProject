@@ -22,6 +22,8 @@ test('one person plays a whole game against three bots', async ({ page }) => {
   await page.getByRole('button', { name: 'Back' }).click();
   await expect(page.getByTestId('scores')).toBeVisible();
 
+  await expect(page.getByRole('button', { name: 'Back to home' })).toBeVisible();
+
   // Play again starts a fresh game at 0–0.
   await page.getByRole('button', { name: 'Play again' }).click();
   await expect(page.getByTestId('scores')).toContainText('0');
@@ -185,4 +187,10 @@ test('a 3-player game against two bots, start to finish', async ({ page }) => {
   await page.getByRole('tab', { name: '4-player games' }).click();
   await expect(page.getByText('Loading…')).toBeHidden();
   await expect(page.getByTestId('stats-row').filter({ hasText: 'Solo Sam' })).toHaveCount(0);
+
+  // Back at the finished game, "Back to home" leaves the room.
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: 'Back to home' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('button', { name: 'Start a new game' })).toBeVisible();
 });
