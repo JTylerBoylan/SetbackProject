@@ -4,6 +4,7 @@ import {
   type Card,
   type GameState,
   type Seat,
+  type Team,
   applyAction,
   botAction,
   createGame,
@@ -17,14 +18,14 @@ import { playingState } from './helpers.js';
 type Policy = (s: GameState, seat: Seat) => Action | null;
 
 /** Play a whole game; team 0 uses `a`, team 1 uses `b`. Returns the winning team. */
-function play(seed: number, a: Policy, b: Policy): 0 | 1 {
+function play(seed: number, a: Policy, b: Policy): Team | 'draw' {
   let g = createGame({ seed });
   for (let i = 0; i < 50_000; i++) {
     if (g.phase === 'gameOver') return g.winner!;
     const action: Action | null =
       g.phase === 'handOver'
         ? { type: 'nextHand', seat: 0 }
-        : (teamOf(g.turn!) === 0 ? a : b)(g, g.turn!);
+        : (teamOf(g.turn!, 4) === 0 ? a : b)(g, g.turn!);
     const r = applyAction(g, action!);
     if (!r.ok) throw new Error(r.error);
     g = r.state;

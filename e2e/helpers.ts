@@ -60,6 +60,17 @@ export async function autoplay(
             .click({ timeout: 2000 });
         }
         await make.click({ timeout: 2000 });
+      } else if (status.startsWith('Too many trump')) {
+        // 3 players: drop extra trump until the button lights up.
+        const drop = page.getByRole('button', { name: /^Drop/ });
+        while (!(await drop.isEnabled())) {
+          await page
+            .getByTestId('hand')
+            .locator('button[data-card]:not([disabled])[aria-pressed="false"]')
+            .first()
+            .click({ timeout: 2000 });
+        }
+        await drop.click({ timeout: 2000 });
       } else if (status.startsWith('Deal the rest')) {
         await page.getByRole('button', { name: 'Deal the rest' }).click({ timeout: 2000 });
       } else if (status.startsWith('Your')) {

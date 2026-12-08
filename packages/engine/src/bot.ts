@@ -43,6 +43,8 @@ export function botAction(state: GameState, seat: Seat): Action | null {
       const suit = bestSuit(hand).suit;
       return { type: 'chooseTrump', seat, suit, discards: chooseDiscards(hand, suit) };
     }
+    case 'discard':
+      return { type: 'discard', seat, cards: chooseDiscards(state.hands[seat]!, state.trump!) };
     case 'refill':
       return { type: 'refill', seat };
     case 'playing':
@@ -103,17 +105,27 @@ function shootsTheMoon(hand: readonly Card[], suit: Suit): boolean {
   );
 }
 
+/**
+ * What the 8-card kitty (and the refill) adds to a 3-player bidder's hand, in points. Tuned by
+ * simulation: against two bots using 0.6, a bot using 2.2 won 52% of games instead of a third;
+ * above 2.2 nothing improves.
+ */
+export const KITTY_BONUS_3P = 2.2;
+
 function chooseBid(state: GameState, seat: Seat): BidChoice {
   const options = legalBids(state, seat);
   const hand = state.hands[seat]!;
   const { suit, estimate } = bestSuit(hand);
   if (options.includes('out') && shootsTheMoon(hand, suit)) return 'out';
 
-  // The kitty is worth roughly half a point to the bidder; partner usually helps a little too.
-  const value = estimate + 0.5 + 0.3;
+  // The kitty is worth roughly half a point to the bidder (more with 3 players, where it holds
+  // 8 cards); a partner usually helps a little too. With 3 players there is no partner.
+  const solo = state.players === 3;
+  const value = estimate + (solo ? KITTY_BONUS_3P : 0.5 + 0.3);
   const numeric = options.filter((b): b is Exclude<Bid, 'out'> => typeof b === 'number');
   const high = state.highBid;
-  const partnerHolds = high !== null && teamOf(high.seat) === teamOf(seat);
+  const partnerHolds =
+    high !== null && teamOf(high.seat, state.players) === teamOf(seat, state.players);
   const isDealer = seat === state.dealer;
 
   let target = Math.min(5, Math.floor(value));
@@ -203,7 +215,7 @@ function chooseCard(state: GameState, seat: Seat): Card {
       .filter((c) => isMaster(c, state, seat))
       .sort((a, b) => trumpStrength(b, trump) - trumpStrength(a, trump));
     const trumpStillOut = unseenTrump(state, seat).length > 0;
-    const weBid = teamOf(state.highBid!.seat) === teamOf(seat);
+    const weBid = teamOf(state.highBid!.seat, state.players) === teamOf(seat, state.players);
     // Pull trump with a sure winner while opponents may still hold point cards.
     if (masters.length && trumpStillOut && (weBid || masters.length >= 2)) return masters[0]!;
     const nonTrump = legal.filter((c) => !isTrump(c, trump));
@@ -224,18 +236,19 @@ function chooseCard(state: GameState, seat: Seat): Card {
   const winning = played.reduce((best, x) =>
     trickValue(x.c, trump, led) > trickValue(best.c, trump, led) ? x : best,
   );
-  const lastToPlay = played.length === 3;
+  const { players } = state;
+  const lastToPlay = played.length === players - 1;
   // Players after me who haven't played yet.
   const after: Seat[] = [];
-  for (let s = nextSeat(seat); s !== trick.leader; s = nextSeat(s)) after.push(s);
-  const opponentsAfter = after.some((s) => teamOf(s) !== teamOf(seat));
+  for (let s = nextSeat(seat, players); s !== trick.leader; s = nextSeat(s, players)) after.push(s);
+  const opponentsAfter = after.some((s) => teamOf(s, players) !== teamOf(seat, players));
 
   const value = (c: Card) => trickValue(c, trump, led);
   const winsNow = legal.filter((c) => value(c) > value(winning.c));
   /** Will this card hold up against the players still to come? */
   const safe = (c: Card) => lastToPlay || !opponentsAfter || isMaster(c, state, seat);
 
-  if (teamOf(winning.s) === teamOf(seat)) {
+  if (teamOf(winning.s, players) === teamOf(seat, players)) {
     const partnerSafe = lastToPlay || !opponentsAfter || isMaster(winning.c, state, seat);
     if (partnerSafe) {
       // Feed partner points: game count, the 2 of trump (Low), even the off-jack.

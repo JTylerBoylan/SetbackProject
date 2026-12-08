@@ -254,6 +254,12 @@ Sizes are rough estimates of effort, not calendar time.
 7. **Bots are in v1.** They move from M6 into the MVP.
 8. **Domain:** start on the default `*.up.railway.app` domain, and attach the custom domain after the first deploy.
 9. Non-bidders never hold more than 6 trump at discard, because they start with 6 cards. The bidder chooses which of their extra trump to discard.
+10. **3-player games** (added in M8). Everyone plays for themselves. Each player is dealt 8 and the kitty gets 8; after trump, everyone is refilled to 6, so play is otherwise the same.
+    - Anyone, not just the bidder, left with more than 6 trump chooses which extras to drop.
+    - Game: a tie that includes the bidder goes to the bidder. A tie between the other two is a draw, and nobody gets the point.
+    - If several players reach 21 on the same hand, the bidder goes out. If the bidder isn't one of them, the higher score wins, and an exact tie is a draw.
+    - 6 & Out works the same as with 4 players.
+    - Stats are kept separately for 3-player games.
 
 ## 10. Status & next steps
 
@@ -313,4 +319,15 @@ Sizes are rough estimates of effort, not calendar time.
   - **Installable app (PWA):** a web manifest, an app icon (an ace and a jack on green felt) in regular, maskable and Apple home-screen versions, and the iPhone tags so "Add to Home Screen" opens full-screen without Safari's toolbars. There is no offline mode, since the game needs the server anyway.
   - **Back buttons:** Back on the Rules and Stats pages goes home when the page was opened directly, instead of leaving the site.
   - **Tests:** the shared stats tests for memory and Postgres, a check that only people's bids are recorded, the endpoint, and browser tests for stats after a full game, opening `/stats` directly, and Chrome's installability check.
-- ⏭️ **Next:** the plan's milestones are all done. Ideas for later are in "v1.1 and later".
+- ✅ **M8:** 3-player games, with the rules in §9.10.
+  - **Engine:** the number of players (3 or 4) is part of the game state. With 3 players, each seat is its own team, so scores, points and game counts are kept per team for any number of teams, and the 4-player rules come out as the special case of two teams. The new `discard` step comes after trump is named, for anyone other than the bidder still holding more than 6 trump; it is skipped when nobody is. A game can now end in a draw (`winner: 'draw'`, a `gameDrawn` event).
+  - **Bots:** with 3 players there is no partner to back or feed, and they drop their weakest extra trump. Their bidding was tuned by simulation: a bot counting the 8-card kitty as worth 2.2 points won 52% of games against two bots counting 0.6, where a fair share is a third. 4-player bots are unchanged and still pass their benchmark.
+  - **Server:** a lobby setting switches a room between 4 and 3 players. Going to 3 frees seat 4, and anyone sitting there becomes a spectator. Rooms and games saved before M8 load as 4-player games. Games and bids record their player count; the database gains a `player_count` column (existing rows are 4-player) and a third score, and a draw is stored with no winner. `GET /api/stats?players=3` returns the 3-player stats.
+  - **Web:**
+    - **Lobby:** a "4 players · teams / 3 players · solo" switch.
+    - **Table:** a 3-seat layout with no one across. The score bar shows each player's name and score, and each player has their own colour.
+    - **Discard step:** a panel for dropping extra trump.
+    - **Hand summary and game over:** three score boxes, a "Tie: nobody" row when Game is drawn, and game-over text that explains draws and the bidder-goes-out rule.
+    - **Stats and rules:** the Stats page has 4-player and 3-player tabs, and the rules page has a 3-player section.
+  - **Tests:** 16 engine tests cover dealing, the discard step, scoring, the end-of-game rules and 200 whole bot games. Server tests cover room switching, separate stats, upgrading the live database schema, and recording a whole 3-player game. A browser test plays a 3-player game start to finish.
+- ⏭️ **Next:** nothing planned. Ideas for later are in "v1.1 and later".

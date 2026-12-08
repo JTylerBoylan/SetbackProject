@@ -50,15 +50,19 @@ export async function buildApp(opts: AppOptions = {}): Promise<App> {
     }
   });
 
-  fastify.get('/api/stats', async (_req, reply): Promise<StatsReply | void> => {
-    reply.header('Cache-Control', 'no-store');
-    try {
-      return { players: await store.stats() };
-    } catch (e) {
-      fastify.log.error({ err: e }, 'stats query failed');
-      return reply.code(503).send({ error: 'Stats are unavailable right now.' });
-    }
-  });
+  fastify.get<{ Querystring: { players?: string } }>(
+    '/api/stats',
+    async (req, reply): Promise<StatsReply | void> => {
+      reply.header('Cache-Control', 'no-store');
+      const playerCount = req.query.players === '3' ? 3 : 4;
+      try {
+        return { playerCount, players: await store.stats(playerCount) };
+      } catch (e) {
+        fastify.log.error({ err: e }, 'stats query failed');
+        return reply.code(503).send({ error: 'Stats are unavailable right now.' });
+      }
+    },
+  );
 
   if (existsSync(WEB_DIST)) {
     await fastify.register(fastifyStatic, {

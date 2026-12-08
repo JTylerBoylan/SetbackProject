@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import type { PlayerCount } from '@setback/engine';
 import type { PlayerStats, StatsReply } from '@setback/protocol';
 import { Button, Panel } from '../components/ui';
 import { goBack } from '../lib/router';
@@ -47,19 +48,28 @@ function Row({ rank, p, isMe }: { rank: number; p: PlayerStats; isMe: boolean })
 /** Everyone's record across all games, kept by name. */
 export function Stats() {
   const [load, setLoad] = useState<Load>({ state: 'loading' });
+  const [players, setPlayers] = useState<PlayerCount>(() =>
+    new URLSearchParams(location.search).get('players') === '3' ? 3 : 4,
+  );
   const myName = storage.getName();
 
   const fetchStats = useCallback(async () => {
     setLoad({ state: 'loading' });
     try {
-      const res = await fetch('/api/stats');
+      const res = await fetch(`/api/stats?players=${players}`);
       if (!res.ok) throw new Error(String(res.status));
       const body = (await res.json()) as StatsReply;
       setLoad({ state: 'ok', players: body.players });
     } catch {
       setLoad({ state: 'error' });
     }
-  }, []);
+  }, [players]);
+
+  const pick = (n: PlayerCount) => {
+    setPlayers(n);
+    // Keep the choice in the address, so Back and reloads land on the same tab.
+    history.replaceState(history.state, '', n === 3 ? '/stats?players=3' : '/stats');
+  };
 
   useEffect(() => {
     void fetchStats();
@@ -73,6 +83,22 @@ export function Stats() {
           Back
         </Button>
       </header>
+
+      <div role="tablist" className="grid grid-cols-2 gap-1 rounded-xl bg-black/20 p-1">
+        {([4, 3] as const).map((n) => (
+          <button
+            key={n}
+            role="tab"
+            aria-selected={players === n}
+            onClick={() => pick(n)}
+            className={`rounded-lg py-1.5 text-sm font-semibold transition ${
+              players === n ? 'bg-white text-green-950' : 'text-green-100 hover:bg-white/10'
+            }`}
+          >
+            {n === 4 ? '4-player games' : '3-player games'}
+          </button>
+        ))}
+      </div>
 
       {load.state === 'loading' && <p className="text-center text-green-200">Loading…</p>}
       {load.state === 'error' && (

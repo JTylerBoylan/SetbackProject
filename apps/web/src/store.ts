@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { GameEvent } from '@setback/engine';
+import { type PlayerCount, teamOf, type GameEvent } from '@setback/engine';
 import type {
   ClientAction,
   JoinedReply,
@@ -42,6 +42,7 @@ interface State {
   stand: () => Promise<void>;
   addBot: (seat: Seat) => Promise<void>;
   removeBot: (seat: Seat) => Promise<void>;
+  setPlayers: (players: PlayerCount) => Promise<void>;
   start: () => Promise<void>;
   act: (action: ClientAction) => Promise<boolean>;
 }
@@ -123,6 +124,7 @@ export const useStore = create<State>((set, get) => {
     stand: async () => void (await run('room:stand')),
     addBot: async (seat) => void (await run('room:addBot', { seat })),
     removeBot: async (seat) => void (await run('room:removeBot', { seat })),
+    setPlayers: async (players) => void (await run('room:setPlayers', { players })),
     start: async () => void (await run('room:start')),
     act: async (action) => {
       if (action.type === 'play') play('card'); // instant feedback for my own card
@@ -171,7 +173,8 @@ socket.on('game:events', (events) => {
   useStore.setState({ events });
   const room = useStore.getState().room;
   const mySeat = room?.you.seat ?? null;
-  const myTeam = mySeat === null ? null : mySeat % 2;
+  const players = room?.players ?? 4;
+  const myTeam = mySeat === null ? null : teamOf(mySeat, players);
   for (const e of events) {
     switch (e.type) {
       case 'played':
@@ -182,16 +185,19 @@ socket.on('game:events', (events) => {
         play('deal');
         break;
       case 'trickWon':
-        play(myTeam === null || e.seat % 2 === myTeam ? 'trickUs' : 'trickThem');
+        play(myTeam === null || teamOf(e.seat, players) === myTeam ? 'trickUs' : 'trickThem');
         break;
       case 'handScored': {
-        const bidTeam = e.result.bidder % 2;
+        const bidTeam = teamOf(e.result.bidder, players);
         const goodForMe = myTeam === null ? e.result.made : (bidTeam === myTeam) === e.result.made;
         play(goodForMe ? 'good' : 'bad');
         break;
       }
       case 'gameWon':
         play(myTeam === null || e.team === myTeam ? 'win' : 'lose');
+        break;
+      case 'gameDrawn':
+        play('good');
         break;
     }
   }

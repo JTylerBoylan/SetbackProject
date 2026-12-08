@@ -17,11 +17,12 @@ export function playingState(opts: {
   leader?: Seat;
   dealer?: Seat;
   tricksPlayed?: number;
-  scores?: [number, number];
+  scores?: number[];
 }): GameState {
   const bidder = opts.bidder ?? 1;
   const leader = opts.leader ?? bidder;
   return {
+    players: 4,
     rng: 1,
     phase: 'playing',
     handNumber: 1,

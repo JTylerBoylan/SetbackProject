@@ -125,6 +125,27 @@ export function Rules() {
         </p>
       </Section>
 
+      <Section title="3 players">
+        <p>
+          Everything above still applies, except that <b>everyone plays for themselves</b>: there
+          are no partners, and each player has their own score.
+        </p>
+        <p>
+          Each player is dealt <b>8 cards</b> and the kitty gets 8. After trump is named, everyone
+          throws away their non-trump as usual. Anyone, not just the bidder, left holding{' '}
+          <b>more than 6 trump</b> picks which extras to throw away. Then everyone is dealt back up
+          to 6 and the hand is played as normal.
+        </p>
+        <p>
+          <b>Game</b> goes to whoever has the most game count. A tie that includes the bidder goes
+          to the bidder; a tie between the other two is a draw, and nobody gets the point.
+        </p>
+        <p>
+          If more than one player reaches 21 on the same hand, <b>the bidder goes out</b>. If the
+          bidder isn't one of them, the higher score wins, and an exact tie is a draw.
+        </p>
+      </Section>
+
       <Section title="House tradition">
         <p>
           Before dealing, the dealer may <b>milk</b> the deck 🥛 (it flips the deck over). It

@@ -73,7 +73,7 @@ function chooseBid(state: GameState, seat: Seat): BidChoice {
   const numeric = options.filter(
     (b): b is Exclude<typeof b, 'pass' | 'out'> => typeof b === 'number',
   );
-  const partnerHolds = state.highBid !== null && teamOf(state.highBid.seat) === teamOf(seat);
+  const partnerHolds = state.highBid !== null && teamOf(state.highBid.seat, 4) === teamOf(seat, 4);
   const affordable = numeric.filter((b) => b <= target);
   if (options.includes('pass') && (affordable.length === 0 || (partnerHolds && target < 4))) {
     return 'pass';
@@ -118,7 +118,7 @@ function chooseCard(state: GameState, seat: Seat): Card {
     trickValue(x.c, trump, led) > trickValue(best.c, trump, led) ? x : best,
   );
   const sorted = byStrength(legal, led);
-  const partnerWinning = teamOf(winning.s) === teamOf(seat);
+  const partnerWinning = teamOf(winning.s, 4) === teamOf(seat, 4);
   if (partnerWinning) {
     // Throw game points to partner if it's safe-ish (last to play), otherwise play low.
     const lastToPlay = played.length === 3;

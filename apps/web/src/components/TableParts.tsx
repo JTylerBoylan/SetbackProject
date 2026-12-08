@@ -4,6 +4,7 @@ import {
   type Card as CardT,
   type Seat,
   type Suit,
+  type Team,
   BIDS,
   SUITS,
   isTrump,
@@ -11,6 +12,7 @@ import {
   JOKER,
   offJackOf,
   requiredDiscards,
+  seatsOf,
 } from '@setback/engine';
 import type { RoomView } from '@setback/protocol';
 import {
@@ -19,10 +21,13 @@ import {
   SUIT_SYMBOLS,
   bidLabel,
   isRedSuit,
+  myTeam,
   positionOf,
   seatName,
+  seatTeam,
   shortCard,
   teamName,
+  teamOrder,
 } from '../lib/text';
 import { useStore } from '../store';
 import { Card } from './Card';
@@ -35,14 +40,15 @@ import { Button, Dot, Panel, TEAM_TEXT } from './ui';
 
 export function ScoreBar({ room, onMenu }: { room: RoomView; onMenu: () => void }) {
   const g = room.game!;
-  const me = room.you.seat;
-  const teams: (0 | 1)[] = me !== null && me % 2 === 1 ? [1, 0] : [0, 1];
+  const teams = teamOrder(room);
   return (
     <header className="flex items-center gap-2 bg-green-950/80 px-3 py-2 text-sm">
       <div className="flex gap-3" data-testid="scores">
         {teams.map((t) => (
           <div key={t} className="flex flex-col leading-tight">
-            <span className={`text-[10px] font-bold uppercase ${TEAM_TEXT[t]}`}>
+            <span
+              className={`max-w-[4.5rem] truncate text-[10px] font-bold uppercase ${TEAM_TEXT[t]}`}
+            >
               {teamName(room, t)}
             </span>
             <span className="text-xl font-black tabular-nums">{g.scores[t]}</span>
@@ -104,7 +110,7 @@ export function SeatTag({ room, seat }: { room: RoomView; seat: Seat }) {
   const g = room.game!;
   const o = room.seats[seat];
   const { sit, addBot } = useStore();
-  const team = (seat % 2) as 0 | 1;
+  const team = seatTeam(room, seat);
   const isTurn = g.turn === seat;
   const bid = g.phase === 'bidding' ? g.bids.find((b) => b.seat === seat)?.bid : undefined;
   const isMe = room.you.seat === seat;
@@ -194,23 +200,20 @@ export function TrickArea({ room }: { room: RoomView }) {
   const current = g.trick;
   const last = g.tricks.at(-1);
   const showingLast = (!current || current.cards.every((c) => c === null)) && last;
-  const cards: (CardT | null)[] = showingLast
-    ? last.cards
-    : (current?.cards ?? [null, null, null, null]);
+  const cards: (CardT | null)[] = showingLast ? last.cards : (current?.cards ?? []);
   const winner = showingLast ? last.winner : null;
+  const pos = (seat: Seat) => positionOf(seat, room.you.seat, room.players);
 
   return (
     <div className="relative size-[min(40vw,11rem)]" data-testid="trick">
-      {([0, 1, 2, 3] as Seat[]).map((seat) => {
+      {seatsOf(room.players).map((seat) => {
         const c = cards[seat];
         if (!c) return null;
         return (
           <div
             // A new key per card restarts the slide-in animation for each card played.
             key={`${seat}-${c}`}
-            className={`absolute ${TRICK_POS[positionOf(seat, room.you.seat)]} ${
-              showingLast ? '' : `anim-from-${positionOf(seat, room.you.seat)}`
-            }`}
+            className={`absolute ${TRICK_POS[pos(seat)]} ${showingLast ? '' : `anim-from-${pos(seat)}`}`}
           >
             <Card
               card={c}
@@ -237,8 +240,8 @@ export function TrickArea({ room }: { room: RoomView }) {
 function CapturedPoints({ room }: { room: RoomView }) {
   const g = room.game!;
   const trump = g.trump!;
-  const captured = new Map<CardT, 0 | 1>();
-  for (const t of g.tricks) for (const c of t.cards) captured.set(c, (t.winner % 2) as 0 | 1);
+  const captured = new Map<CardT, Team>();
+  for (const t of g.tricks) for (const c of t.cards) captured.set(c, seatTeam(room, t.winner));
   const items = [jackOf(trump), offJackOf(trump), JOKER]
     .map((c) => ({ c, team: captured.get(c) }))
     .filter((x) => x.team !== undefined);
@@ -343,6 +346,25 @@ export function TrumpPanel({
   );
 }
 
+/** 3 players: someone other than the bidder was left with more than 6 trump. */
+export function DiscardPanel({ room, discards }: { room: RoomView; discards: CardT[] }) {
+  const act = useStore((s) => s.act);
+  const needed = room.game!.legal?.discard ?? 0;
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-center text-sm text-yellow-200">
+        Tap {needed} trump to throw away ({discards.length}/{needed}).
+      </p>
+      <Button
+        disabled={discards.length !== needed}
+        onClick={() => void act({ type: 'discard', cards: discards })}
+      >
+        Drop {needed === 1 ? 'this card' : 'these cards'}
+      </Button>
+    </div>
+  );
+}
+
 export function RefillPanel() {
   const act = useStore((s) => s.act);
   return (
@@ -360,8 +382,10 @@ export function HandSummary({ room }: { room: RoomView }) {
   const act = useStore((s) => s.act);
   const g = room.game!;
   const r = g.lastHand!;
-  const bidTeam = (r.bidder % 2) as 0 | 1;
+  const bidTeam = seatTeam(room, r.bidder);
   const over = g.phase === 'gameOver';
+  const teams = teamOrder(room);
+  const gameAward = r.awards.some((a) => a.point === 'game');
   return (
     <Overlay>
       <Panel className="w-full max-w-sm">
@@ -393,14 +417,23 @@ export function HandSummary({ room }: { room: RoomView }) {
                   </td>
                 </tr>
               ))}
+              {!gameAward && (
+                <tr className="border-b border-white/10">
+                  <td className="py-1">{POINT_LABELS.game}</td>
+                  <td className="py-1 text-white/70">{gameCountLabel(room, r.gameCount)}</td>
+                  <td className="py-1 text-right text-white/70">Tie: nobody</td>
+                </tr>
+              )}
             </tbody>
           </table>
-          <div className="grid grid-cols-2 gap-2 text-center">
-            {([0, 1] as const).map((t) => {
-              const delta = r.scoresAfter[t] - r.scoresBefore[t];
+          <div
+            className={`grid gap-2 text-center ${teams.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}
+          >
+            {teams.map((t) => {
+              const delta = r.scoresAfter[t]! - r.scoresBefore[t]!;
               return (
                 <div key={t} className="rounded-xl bg-black/20 p-2">
-                  <div className={`text-xs font-bold uppercase ${TEAM_TEXT[t]}`}>
+                  <div className={`truncate text-xs font-bold uppercase ${TEAM_TEXT[t]}`}>
                     {teamName(room, t)}
                     {t === bidTeam && ' (bid)'}
                   </div>
@@ -420,7 +453,10 @@ export function HandSummary({ room }: { room: RoomView }) {
               <Button onClick={() => void act({ type: 'nextHand' })}>Next hand</Button>
             ))}
           {over && (
-            <Button variant="ghost" onClick={() => navigate('/stats')}>
+            <Button
+              variant="ghost"
+              onClick={() => navigate(room.players === 3 ? '/stats?players=3' : '/stats')}
+            >
               See everyone's stats
             </Button>
           )}
@@ -430,28 +466,35 @@ export function HandSummary({ room }: { room: RoomView }) {
   );
 }
 
-/** Game-count totals, "ours – theirs" for players. */
-function gameCountLabel(room: RoomView, count: [number, number]): string {
-  const flip = room.you.seat !== null && room.you.seat % 2 === 1;
-  const [a, b] = flip ? [count[1], count[0]] : count;
-  return `${a} – ${b}`;
+/** Game-count totals in display order ("ours – theirs" for players). */
+function gameCountLabel(room: RoomView, count: number[]): string {
+  return teamOrder(room)
+    .map((t) => count[t] ?? 0)
+    .join(' – ');
 }
 
 function GameOverHeader({ room }: { room: RoomView }) {
   const g = room.game!;
   const w = g.winner!;
-  const me = room.you.seat;
-  const bothOver = g.scores[0] >= 21 && g.scores[1] >= 21;
-  const title =
-    me === null ? `${teamName(room, w)} win!` : me % 2 === w ? 'You win! 🎉' : 'They win this time';
+  const mine = myTeam(room);
+  const solo = room.players === 3;
+  const reached = g.scores.filter((s) => s >= 21).length;
+  let title: string;
+  if (w === 'draw') title = 'It’s a draw!';
+  else if (w === mine) title = 'You win! 🎉';
+  else if (mine === null) title = `${teamName(room, w)} ${solo ? 'wins' : 'win'}!`;
+  else title = solo ? `${teamName(room, w)} wins` : 'They win this time';
+
+  let why: string | null = null;
+  if (reached > 1 && !solo) why = 'Both teams reached 21 — the dealer’s team goes out.';
+  else if (reached > 1 && w === 'draw') why = 'Tied for the highest score over 21.';
+  else if (reached > 1 && g.lastHand && seatTeam(room, g.lastHand.bidder) === w) {
+    why = 'More than one player reached 21 — the bidder goes out.';
+  } else if (reached > 1) why = 'More than one player reached 21 — the higher score wins.';
   return (
     <div className="text-center">
       <h2 className="text-3xl font-black">{title}</h2>
-      {bothOver && (
-        <p className="text-sm text-green-200">
-          Both teams reached 21 — the dealer’s team goes out.
-        </p>
-      )}
+      {why && <p className="text-sm text-green-200">{why}</p>}
     </div>
   );
 }

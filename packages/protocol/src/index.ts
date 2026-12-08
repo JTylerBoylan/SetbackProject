@@ -6,6 +6,7 @@ import { z } from 'zod';
 import {
   type Card,
   type GameEvent,
+  type PlayerCount,
   type PlayerView,
   type Seat,
   FULL_DECK,
@@ -61,6 +62,8 @@ export const joinRoomSchema = z.object({
   token: tokenSchema.optional(),
 });
 export const seatRequestSchema = z.object({ seat: seatSchema });
+export const playerCountSchema = z.union([z.literal(3), z.literal(4)]);
+export const setPlayersSchema = z.object({ players: playerCountSchema });
 export const reactionSchema = z.object({ emoji: z.enum(REACTIONS) });
 
 /** A game action as sent by a client. The server fills in the seat. */
@@ -73,6 +76,7 @@ export const clientActionSchema = z.discriminatedUnion('type', [
     suit: suitSchema,
     discards: z.array(cardSchema).max(12),
   }),
+  z.object({ type: z.literal('discard'), cards: z.array(cardSchema).max(8) }),
   z.object({ type: z.literal('refill') }),
   z.object({ type: z.literal('play'), card: cardSchema }),
   z.object({ type: z.literal('nextHand') }),
@@ -82,6 +86,7 @@ export const clientActionSchema = z.discriminatedUnion('type', [
 export type CreateRoomRequest = z.infer<typeof createRoomSchema>;
 export type JoinRoomRequest = z.infer<typeof joinRoomSchema>;
 export type SeatRequest = z.infer<typeof seatRequestSchema>;
+export type SetPlayersRequest = z.infer<typeof setPlayersSchema>;
 export type ClientAction = z.infer<typeof clientActionSchema>;
 
 /* ---------------- server → client ---------------- */
@@ -100,6 +105,8 @@ export interface MemberView {
 export interface RoomView {
   code: string;
   status: 'lobby' | 'playing';
+  /** 4 (two teams of two) or 3 (everyone for themselves). `seats` has this many entries. */
+  players: PlayerCount;
   you: { memberId: string; name: string; seat: Seat | null };
   seats: (SeatOccupant | null)[];
   /** Members who aren't sitting at the table. */
@@ -130,6 +137,8 @@ export interface ClientToServerEvents {
   'room:stand': (ack: Ack) => void;
   'room:addBot': (req: SeatRequest, ack: Ack) => void;
   'room:removeBot': (req: SeatRequest, ack: Ack) => void;
+  /** Lobby only: switch between a 4-player and a 3-player game. */
+  'room:setPlayers': (req: SetPlayersRequest, ack: Ack) => void;
   'room:start': (ack: Ack) => void;
   'game:action': (action: ClientAction, ack: Ack) => void;
   'room:react': (req: { emoji: Reaction }, ack: Ack) => void;
@@ -158,8 +167,9 @@ export interface PlayerStats {
   lastPlayed: number;
 }
 
-/** Reply from GET /api/stats. */
+/** Reply from GET /api/stats?players=3|4 (3- and 4-player games are counted separately). */
 export interface StatsReply {
+  playerCount: PlayerCount;
   players: PlayerStats[];
 }
 

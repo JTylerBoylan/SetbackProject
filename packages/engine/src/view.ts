@@ -6,14 +6,16 @@ import type {
   GameState,
   HandResult,
   Phase,
+  PlayerCount,
   Seat,
   Team,
   Trick,
 } from './types.js';
-import { teamOf } from './types.js';
+import { teamCount, teamOf } from './types.js';
 
 /** What one player is allowed to see. Never includes other hands, the deck or the kitty. */
 export interface PlayerView {
+  players: PlayerCount;
   seat: Seat | null;
   phase: Phase;
   handNumber: number;
@@ -29,19 +31,22 @@ export interface PlayerView {
   trick: Trick | null;
   /** Tricks completed this hand (all cards in them were played face up). */
   tricks: CompletedTrick[];
-  tricksWon: [number, number];
-  scores: [number, number];
+  /** Tricks taken this hand, indexed by team. */
+  tricksWon: number[];
+  /** Indexed by team. */
+  scores: number[];
   lastHand: HandResult | null;
-  winner: Team | null;
+  winner: Team | 'draw' | null;
   milked: boolean;
   legal: LegalMoves | null;
 }
 
 /** Redact the state for `seat` (null = spectator). */
 export function viewFor(state: GameState, seat: Seat | null): PlayerView {
-  const tricksWon: [number, number] = [0, 0];
-  for (const t of state.tricks) tricksWon[teamOf(t.winner)] += 1;
+  const tricksWon = new Array<number>(teamCount(state.players)).fill(0);
+  for (const t of state.tricks) tricksWon[teamOf(t.winner, state.players)]! += 1;
   return {
+    players: state.players,
     seat,
     phase: state.phase,
     handNumber: state.handNumber,

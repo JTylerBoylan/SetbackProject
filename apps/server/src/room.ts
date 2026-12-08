@@ -3,11 +3,12 @@ import {
   type Action,
   type GameEvent,
   type GameState,
+  type PlayerCount,
   type Seat,
-  SEATS,
   applyAction,
   botAction,
   createGame,
+  seatsOf,
   viewFor,
 } from '@setback/engine';
 import type { ClientAction, RoomView, SeatOccupant } from '@setback/protocol';
@@ -34,6 +35,8 @@ export interface RoomSnapshot {
   createdAt: number;
   updatedAt: number;
   version: number;
+  /** Missing in rooms saved before 3-player games existed: those are 4-player rooms. */
+  players?: PlayerCount;
   members: { id: string; token: string; name: string; lastSeen: number }[];
   seats: (Occupant | null)[];
   game: GameState | null;
@@ -50,6 +53,8 @@ export class Room {
   updatedAt: number;
   version = 0;
   members = new Map<string, Member>();
+  players: PlayerCount = 4;
+  /** One entry per seat in play (3 or 4). */
   seats: (Occupant | null)[] = [null, null, null, null];
   game: GameState | null = null;
   log: GameEvent[] = [];
@@ -85,7 +90,7 @@ export class Room {
     this.members.set(member.id, member);
     // Grab the first free seat while in the lobby.
     if (!this.game) {
-      const free = SEATS.find((s) => this.seats[s] === null);
+      const free = this.seatList().find((s) => this.seats[s] === null);
       if (free !== undefined) this.seats[free] = { kind: 'human', memberId: member.id };
     }
     return member;
@@ -122,8 +127,17 @@ export class Room {
     this.members.delete(memberId);
   }
 
+  /** The seats in play: 0–3, or 0–2 in a 3-player room. */
+  seatList(): Seat[] {
+    return seatsOf(this.players);
+  }
+
+  private validSeat(seat: Seat): boolean {
+    return seat < this.players;
+  }
+
   seatOf(memberId: string): Seat | null {
-    const s = SEATS.find((i) => {
+    const s = this.seatList().find((i) => {
       const o = this.seats[i];
       return o?.kind === 'human' && o.memberId === memberId;
     });
@@ -150,6 +164,7 @@ export class Room {
 
   sit(memberId: string, seat: Seat): Result {
     if (!this.members.has(memberId)) return err('You are not in this room.');
+    if (!this.validSeat(seat)) return err('There is no such seat.');
     const current = this.seatOf(memberId);
     if (current === seat) return ok(undefined);
     if (!this.game) {
@@ -173,6 +188,7 @@ export class Room {
   }
 
   addBot(seat: Seat): Result {
+    if (!this.validSeat(seat)) return err('There is no such seat.');
     if (!this.game && this.seats[seat] !== null) return err('That seat is taken.');
     if (this.game && !this.replaceable(seat)) return err('That player is still connected.');
     if (this.seats[seat]?.kind === 'bot') return ok(undefined);
@@ -189,13 +205,27 @@ export class Room {
     return ok(undefined);
   }
 
+  /**
+   * Lobby only: switch between 4 players (two teams) and 3 (everyone for themselves). Going
+   * down to 3 frees seat 4: a bot there is removed and a person there becomes a spectator.
+   */
+  setPlayers(players: PlayerCount): Result {
+    if (this.game) return err('You can only change the number of players before the game starts.');
+    if (players === this.players) return ok(undefined);
+    this.players = players;
+    this.seats = players === 3 ? this.seats.slice(0, 3) : [...this.seats, null];
+    return ok(undefined);
+  }
+
   /* ---------------- game ---------------- */
 
   start(seed: number): Result<GameEvent[]> {
     if (this.game) return err('The game has already started.');
-    if (this.seats.some((o) => o === null)) return err('All four seats must be filled.');
+    if (this.seats.some((o) => o === null)) {
+      return err(`All ${this.players === 3 ? 'three' : 'four'} seats must be filled.`);
+    }
     if (!this.seats.some((o) => o?.kind === 'human')) return err('At least one person must play.');
-    this.game = createGame({ seed });
+    this.game = createGame({ seed, players: this.players });
     const events: GameEvent[] = [
       { type: 'handStarted', dealer: this.game.dealer, handNumber: this.game.handNumber },
     ];
@@ -261,6 +291,7 @@ export class Room {
     return {
       code: this.code,
       status: this.game ? 'playing' : 'lobby',
+      players: this.players,
       you: { memberId: me.id, name: me.name, seat },
       seats,
       spectators,
@@ -278,6 +309,7 @@ export class Room {
       createdAt: this.createdAt,
       updatedAt: this.updatedAt,
       version: this.version,
+      players: this.players,
       members: [...this.members.values()].map(({ id, token, name, lastSeen }) => ({
         id,
         token,
@@ -294,9 +326,11 @@ export class Room {
     const room = new Room(s.code, s.createdAt);
     room.updatedAt = s.updatedAt;
     room.version = s.version;
+    room.players = s.players ?? 4;
     for (const m of s.members) room.members.set(m.id, { ...m, sockets: new Set() });
     room.seats = s.seats;
-    room.game = s.game;
+    // Games saved before 3-player games existed were all 4-player games.
+    room.game = s.game ? { ...s.game, players: s.game.players ?? 4 } : null;
     room.log = s.log;
     return room;
   }

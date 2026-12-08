@@ -1,14 +1,18 @@
 import pg from 'pg';
-import type { Bid } from '@setback/engine';
+import { type Bid, type PlayerCount, type Seat, type Team, teamOf } from '@setback/engine';
 import type { PlayerStats } from '@setback/protocol';
 import type { RoomSnapshot } from './room.js';
 
 /** A finished game, kept for history and stats. */
 export interface GameRecord {
   roomCode: string;
+  /** 4 (two teams) or 3 (everyone for themselves); stats are kept separately for each. */
+  playerCount: PlayerCount;
   finishedAt: number;
-  winner: 0 | 1;
-  scores: [number, number];
+  /** The winning team (with 3 players, the winning seat); null for a draw. */
+  winner: Team | null;
+  /** Indexed by team. */
+  scores: number[];
   hands: number;
   /** Seat order; bots are marked. */
   players: { name: string; bot: boolean }[];
@@ -17,6 +21,7 @@ export interface GameRecord {
 /** One hand's bid, recorded when the bidder is a person (bots aren't tracked). */
 export interface HandRecord {
   roomCode: string;
+  playerCount: PlayerCount;
   playedAt: number;
   handNumber: number;
   bidder: string;
@@ -30,7 +35,13 @@ export function statsKey(name: string): string {
 }
 
 /** Combine game and hand records into per-name stats (the reference for every store). */
-export function aggregateStats(games: GameRecord[], hands: HandRecord[]): PlayerStats[] {
+export function aggregateStats(
+  allGames: GameRecord[],
+  allHands: HandRecord[],
+  playerCount: PlayerCount,
+): PlayerStats[] {
+  const games = allGames.filter((g) => g.playerCount === playerCount);
+  const hands = allHands.filter((h) => h.playerCount === playerCount);
   const byKey = new Map<string, PlayerStats & { nameAt: number }>();
   const entry = (name: string, at: number) => {
     const key = statsKey(name);
@@ -62,7 +73,7 @@ export function aggregateStats(games: GameRecord[], hands: HandRecord[]): Player
       if (p.bot || !statsKey(p.name) || p.name === '?') return;
       const s = entry(p.name, g.finishedAt);
       s.games++;
-      if (seat % 2 === g.winner) s.wins++;
+      if (g.winner !== null && teamOf(seat as Seat, playerCount) === g.winner) s.wins++;
     });
   }
   for (const h of hands) {
@@ -108,8 +119,8 @@ export interface RoomStore {
   prune(before: number): Promise<number>;
   recordGame(game: GameRecord): Promise<void>;
   recordHand(hand: HandRecord): Promise<void>;
-  /** Per-name stats for people (not bots), most wins first. */
-  stats(): Promise<PlayerStats[]>;
+  /** Per-name stats for people (not bots) in 3- or 4-player games, most wins first. */
+  stats(playerCount: PlayerCount): Promise<PlayerStats[]>;
   /** Throws if the store is unreachable. */
   ping(): Promise<void>;
   close(): Promise<void>;
@@ -165,8 +176,8 @@ export class MemoryStore implements RoomStore {
     this.hands.push(hand);
   }
 
-  async stats(): Promise<PlayerStats[]> {
-    return aggregateStats(this.games, this.hands);
+  async stats(playerCount: PlayerCount): Promise<PlayerStats[]> {
+    return aggregateStats(this.games, this.hands, playerCount);
   }
 
   async ping(): Promise<void> {}
@@ -203,14 +214,24 @@ CREATE TABLE IF NOT EXISTS hands (
   bid         text NOT NULL,
   made        boolean NOT NULL
 );
+
+-- 3-player games (added later; existing rows are 4-player games).
+ALTER TABLE games ADD COLUMN IF NOT EXISTS player_count smallint NOT NULL DEFAULT 4;
+ALTER TABLE games ADD COLUMN IF NOT EXISTS score_c integer;
+ALTER TABLE games ALTER COLUMN winner DROP NOT NULL;
+ALTER TABLE hands ADD COLUMN IF NOT EXISTS player_count smallint NOT NULL DEFAULT 4;
 `;
 
 /** Same rules as aggregateStats(), done in the database. */
 const STATS_SQL = `
 WITH seats AS (
-  SELECT p.value->>'name' AS name, g.finished_at AS at, ((p.idx - 1) % 2) = g.winner AS won
+  SELECT p.value->>'name' AS name, g.finished_at AS at,
+         coalesce(
+           (CASE WHEN g.player_count = 3 THEN p.idx - 1 ELSE (p.idx - 1) % 2 END) = g.winner,
+           false
+         ) AS won
   FROM games g, jsonb_array_elements(g.players) WITH ORDINALITY AS p(value, idx)
-  WHERE NOT (p.value->>'bot')::boolean AND p.value->>'name' <> '?'
+  WHERE NOT (p.value->>'bot')::boolean AND p.value->>'name' <> '?' AND g.player_count = $1
 ),
 events AS (
   SELECT lower(btrim(name)) AS key, name, at, 1 AS games, won::int AS wins,
@@ -220,6 +241,7 @@ events AS (
   SELECT lower(btrim(bidder)), bidder, played_at, 0, 0,
          1, made::int, (bid = 'out')::int, (bid = 'out' AND made)::int
   FROM hands
+  WHERE player_count = $1
 )
 SELECT (array_agg(name ORDER BY at DESC))[1] AS name,
        sum(games)::int AS games, sum(wins)::int AS wins,
@@ -296,14 +318,17 @@ export class PostgresStore implements RoomStore {
 
   async recordGame(g: GameRecord): Promise<void> {
     await this.pool.query(
-      `INSERT INTO games (room_code, finished_at, winner, score_a, score_b, hands, players)
-       VALUES ($1, to_timestamp($2 / 1000.0), $3, $4, $5, $6, $7)`,
+      `INSERT INTO games
+         (room_code, player_count, finished_at, winner, score_a, score_b, score_c, hands, players)
+       VALUES ($1, $2, to_timestamp($3 / 1000.0), $4, $5, $6, $7, $8, $9)`,
       [
         g.roomCode,
+        g.playerCount,
         g.finishedAt,
         g.winner,
         g.scores[0],
         g.scores[1],
+        g.scores[2] ?? null,
         g.hands,
         JSON.stringify(g.players),
       ],
@@ -312,14 +337,14 @@ export class PostgresStore implements RoomStore {
 
   async recordHand(h: HandRecord): Promise<void> {
     await this.pool.query(
-      `INSERT INTO hands (room_code, played_at, hand_number, bidder, bid, made)
-       VALUES ($1, to_timestamp($2 / 1000.0), $3, $4, $5, $6)`,
-      [h.roomCode, h.playedAt, h.handNumber, h.bidder, String(h.bid), h.made],
+      `INSERT INTO hands (room_code, player_count, played_at, hand_number, bidder, bid, made)
+       VALUES ($1, $2, to_timestamp($3 / 1000.0), $4, $5, $6, $7)`,
+      [h.roomCode, h.playerCount, h.playedAt, h.handNumber, h.bidder, String(h.bid), h.made],
     );
   }
 
-  async stats(): Promise<PlayerStats[]> {
-    const r = await this.pool.query<PlayerStats>(STATS_SQL);
+  async stats(playerCount: PlayerCount): Promise<PlayerStats[]> {
+    const r = await this.pool.query<PlayerStats>(STATS_SQL, [playerCount]);
     return r.rows;
   }
 

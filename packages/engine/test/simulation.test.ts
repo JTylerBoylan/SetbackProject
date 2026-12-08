@@ -84,7 +84,7 @@ function runGame(seed: number, policy: 'random' | 'bot' | 'mixed', maxHands = In
     if (!res.ok) throw new Error(`Legal-move generator produced an illegal move: ${res.error}`);
     for (const e of res.events) {
       if (e.type === 'handScored') {
-        const total = e.result.points[0] + e.result.points[1];
+        const total = e.result.points.reduce((a, b) => a + b, 0);
         expect(total).toBeGreaterThanOrEqual(1);
         expect(total).toBeLessThanOrEqual(6);
         expect(res.state.tricks).toHaveLength(6);

@@ -5,12 +5,14 @@ import {
   type Suit,
   isTrump,
   requiredDiscards,
+  seatsOf,
 } from '@setback/engine';
 import type { RoomView } from '@setback/protocol';
 import { Card } from '../components/Card';
 import {
   BidPanel,
   DealPanel,
+  DiscardPanel,
   HandSummary,
   Overlay,
   RefillPanel,
@@ -42,14 +44,26 @@ export function Table({ room }: { room: RoomView }) {
   }, [g.phase, g.turn, g.handNumber]);
   useEffect(() => setDiscards([]), [trumpSuit]);
 
-  const seatAt = (pos: Position): Seat =>
-    ([0, 1, 2, 3] as Seat[]).find((s) => positionOf(s, me) === pos)!;
+  const seatAt = (pos: Position): Seat | undefined =>
+    seatsOf(room.players).find((s) => positionOf(s, me, room.players) === pos);
+  const top = seatAt('top');
+  const left = seatAt('left');
+  const right = seatAt('right');
   const myTurn = g.turn !== null && g.turn === me;
   const choosingTrump = g.phase === 'trump' && myTurn;
+  // 3 players: left holding more than 6 trump after trump was named.
+  const dropping = g.phase === 'discard' && myTurn;
   const legalCards = new Set(g.legal?.cards ?? []);
   const showSummary = (g.phase === 'handOver' || g.phase === 'gameOver') && g.lastHand;
 
   const onCard = (card: CardT) => {
+    if (dropping) {
+      const needed = g.legal?.discard ?? 0;
+      setDiscards((d) =>
+        d.includes(card) ? d.filter((c) => c !== card) : d.length < needed ? [...d, card] : d,
+      );
+      return;
+    }
     if (choosingTrump && trumpSuit) {
       if (!isTrump(card, trumpSuit)) return;
       const needed = requiredDiscards(g.hand, trumpSuit);
@@ -73,14 +87,14 @@ export function Table({ room }: { room: RoomView }) {
       {/* Table: partner on top, opponents left and right, the trick in the middle */}
       <section className="relative grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] items-center gap-1 px-2 pt-1">
         <SpectatorReactions />
-        <div className="col-start-2 row-start-1 justify-self-center">
-          <SeatTag room={room} seat={seatAt('top')} />
+        <div className="col-start-2 row-start-1 min-h-6 justify-self-center">
+          {top !== undefined && <SeatTag room={room} seat={top} />}
         </div>
         <div className="col-start-1 row-start-2 justify-self-start">
-          <SeatTag room={room} seat={seatAt('left')} />
+          {left !== undefined && <SeatTag room={room} seat={left} />}
         </div>
         <div className="col-start-3 row-start-2 justify-self-end">
-          <SeatTag room={room} seat={seatAt('right')} />
+          {right !== undefined && <SeatTag room={room} seat={right} />}
         </div>
         <div className="col-start-2 row-start-2 flex items-center justify-center pb-6">
           <TrickArea room={room} />
@@ -113,6 +127,7 @@ export function Table({ room }: { room: RoomView }) {
         {choosingTrump && (
           <TrumpPanel room={room} suit={trumpSuit} setSuit={setTrumpSuit} discards={discards} />
         )}
+        {dropping && <DiscardPanel room={room} discards={discards} />}
         {myTurn && g.phase === 'refill' && <RefillPanel />}
         {myTurn && g.phase === 'playing' && selected && (
           <Button onClick={() => void act({ type: 'play', card: selected })}>Play this card</Button>
@@ -132,9 +147,9 @@ export function Table({ room }: { room: RoomView }) {
           className="flex flex-wrap justify-center gap-1 px-2 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         >
           {g.hand.map((card, i) => {
-            const discardMode = choosingTrump && trumpSuit !== null;
+            const discardMode = (choosingTrump && trumpSuit !== null) || dropping;
             const dim = discardMode
-              ? !isTrump(card, trumpSuit)
+              ? trumpSuit !== null && !isTrump(card, trumpSuit)
               : g.phase === 'playing' && myTurn && !legalCards.has(card);
             const clickable = discardMode || (g.phase === 'playing' && myTurn);
             return (

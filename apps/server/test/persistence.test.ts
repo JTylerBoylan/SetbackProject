@@ -57,6 +57,7 @@ function storeContract(name: string, make: () => RoomStore | Promise<RoomStore>,
     it('records finished games', async () => {
       await store.recordGame({
         roomCode: 'FFFF',
+        playerCount: 4,
         finishedAt: 2_000,
         winner: 1,
         scores: [12, 23],
@@ -77,6 +78,7 @@ function storeContract(name: string, make: () => RoomStore | Promise<RoomStore>,
       // Mom & Dad (seats 0 and 2) beat Gran; then Gran & Dad (1 and 3) beat mom.
       await store.recordGame({
         roomCode: 'AAAA',
+        playerCount: 4,
         finishedAt: 10_000,
         winner: 0,
         scores: [21, 9],
@@ -85,6 +87,7 @@ function storeContract(name: string, make: () => RoomStore | Promise<RoomStore>,
       });
       await store.recordGame({
         roomCode: 'BBBB',
+        playerCount: 4,
         finishedAt: 20_000,
         winner: 1,
         scores: [15, 22],
@@ -96,7 +99,16 @@ function storeContract(name: string, make: () => RoomStore | Promise<RoomStore>,
         bid: 1 | 2 | 3 | 4 | 5 | 6 | 'out',
         made: boolean,
         at = 5_000,
-      ) => store.recordHand({ roomCode: 'AAAA', playedAt: at, handNumber: 1, bidder, bid, made });
+      ) =>
+        store.recordHand({
+          roomCode: 'AAAA',
+          playerCount: 4,
+          playedAt: at,
+          handNumber: 1,
+          bidder,
+          bid,
+          made,
+        });
       await hand('Mom', 3, true);
       await hand('MOM', 4, false);
       await hand('Mom', 'out', true);
@@ -105,7 +117,7 @@ function storeContract(name: string, make: () => RoomStore | Promise<RoomStore>,
       // Someone who has bid but never finished a game still shows up.
       await hand('Kid', 2, true, 30_000);
 
-      const stats = await store.stats();
+      const stats = await store.stats(4);
       const by = Object.fromEntries(stats.map((s) => [s.name.trim().toLowerCase(), s]));
       expect(Object.keys(by).sort()).toEqual(['dad', 'gran', 'kid', 'mom']);
       expect(by.mom).toMatchObject({
@@ -131,6 +143,65 @@ function storeContract(name: string, make: () => RoomStore | Promise<RoomStore>,
       // Most wins first; ties broken by games played, then bids made.
       expect(stats.map((s) => s.name.trim().toLowerCase())).toEqual(['dad', 'mom', 'gran', 'kid']);
     });
+
+    it('keeps 3-player stats separate and counts draws as played, not won', async () => {
+      const three = (a: string, b: string, c: string) =>
+        [a, b, c].map((n) => ({ name: n, bot: n.startsWith('Bot') }));
+      await store.recordGame({
+        roomCode: 'CCCC',
+        playerCount: 3,
+        finishedAt: 10_000,
+        winner: 2, // seat 2 wins on its own
+        scores: [12, 5, 21],
+        hands: 8,
+        players: three('Mom', 'Dad', 'Gran'),
+      });
+      await store.recordGame({
+        roomCode: 'DDDD',
+        playerCount: 3,
+        finishedAt: 20_000,
+        winner: null, // a draw
+        scores: [23, 23, 4],
+        hands: 9,
+        players: three('Mom', 'Bot Chip', 'Gran'),
+      });
+      await store.recordGame({
+        roomCode: 'EEEE',
+        playerCount: 4,
+        finishedAt: 30_000,
+        winner: 0,
+        scores: [21, 3],
+        hands: 6,
+        players: [
+          { name: 'Mom', bot: false },
+          { name: 'Dad', bot: false },
+          { name: 'Gran', bot: false },
+          { name: 'Bot Ace', bot: true },
+        ],
+      });
+      await store.recordHand({
+        roomCode: 'CCCC',
+        playerCount: 3,
+        playedAt: 9_000,
+        handNumber: 1,
+        bidder: 'Dad',
+        bid: 3,
+        made: true,
+      });
+
+      const by = async (n: 3 | 4) =>
+        Object.fromEntries((await store.stats(n)).map((s) => [s.name, s]));
+      const s3 = await by(3);
+      expect(Object.keys(s3).sort()).toEqual(['Dad', 'Gran', 'Mom']);
+      expect(s3.Gran).toMatchObject({ games: 2, wins: 1 });
+      expect(s3.Mom).toMatchObject({ games: 2, wins: 0 });
+      expect(s3.Dad).toMatchObject({ games: 1, wins: 0, bids: 1, bidsMade: 1 });
+      const s4 = await by(4);
+      // Mom and Gran (seats 0 and 2) won the 4-player game; the 3-player games don't count here.
+      expect(s4.Mom).toMatchObject({ games: 1, wins: 1 });
+      expect(s4.Gran).toMatchObject({ games: 1, wins: 1 });
+      expect(s4.Dad).toMatchObject({ games: 1, wins: 0, bids: 0 });
+    });
   });
 }
 
@@ -146,6 +217,39 @@ async function freshPostgres(): Promise<PostgresStore> {
 
 storeContract('memory', () => new MemoryStore());
 storeContract('postgres', freshPostgres, !DB);
+
+describe.skipIf(!DB)('upgrading an existing database', () => {
+  it('keeps games recorded before 3-player games existed, as 4-player games', async () => {
+    const admin = new pg.Client({ connectionString: DB });
+    await admin.connect();
+    await admin.query('DROP TABLE IF EXISTS rooms, games, hands');
+    // The games table as it was first created.
+    await admin.query(`CREATE TABLE games (
+      id bigserial PRIMARY KEY, room_code text NOT NULL, finished_at timestamptz NOT NULL,
+      winner smallint NOT NULL, score_a integer NOT NULL, score_b integer NOT NULL,
+      hands integer NOT NULL, players jsonb NOT NULL)`);
+    await admin.query(
+      `INSERT INTO games (room_code, finished_at, winner, score_a, score_b, hands, players)
+       VALUES ('OLDD', now(), 1, 10, 21, 8, $1)`,
+      [
+        JSON.stringify([
+          { name: 'Mom', bot: false },
+          { name: 'Dad', bot: false },
+        ]),
+      ],
+    );
+    await admin.end();
+    const store = new PostgresStore(DB!);
+    await store.init();
+    await store.init(); // running the migration twice is harmless
+    expect(await store.stats(4)).toMatchObject([
+      { name: 'Dad', games: 1, wins: 1 },
+      { name: 'Mom', games: 1, wins: 0 },
+    ]);
+    expect(await store.stats(3)).toEqual([]);
+    await store.close();
+  });
+});
 
 describe('saving from the room manager', () => {
   /** A store whose saves take a while and finish in a random order. */
@@ -172,6 +276,41 @@ describe('saving from the room manager', () => {
     expect([...store.saved].sort((a, b) => a - b)).toEqual(store.saved);
     expect(store.saved.length).toBeLessThan(25);
     expect((await store.load(room.code))!.version).toBe(25);
+  });
+
+  it('records a finished 3-player game with the player count', async () => {
+    const store = new MemoryStore();
+    const rooms = new RoomManager({ store, botDelayMs: 60_000 });
+    const created = await rooms.create('Trio');
+    if ('error' in created) throw new Error(created.error);
+    const { room, member } = created;
+    expect(room.setPlayers(3).ok).toBe(true);
+    for (const s of [1, 2] as const) room.addBot(s);
+    expect(room.start(5).ok).toBe(true);
+    for (let i = 0; i < 5000 && room.game!.phase !== 'gameOver'; i++) {
+      const g = room.game!;
+      let r;
+      if (g.phase === 'handOver') r = room.act(member.id, { type: 'nextHand' });
+      else if (room.pendingBotAction()) r = room.botStep()!;
+      else {
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { seat, ...action } = botAction(g, 0)!;
+        r = room.act(member.id, action as ClientAction);
+      }
+      if (!r.ok) throw new Error(r.error);
+      rooms.changed(room, r.value);
+    }
+    await new Promise((r) => setTimeout(r, 10));
+    expect(store.games).toHaveLength(1);
+    const game = store.games[0]!;
+    expect(game.playerCount).toBe(3);
+    expect(game.players).toHaveLength(3);
+    expect(game.scores).toHaveLength(3);
+    expect(game.winner).toBe(room.game!.winner === 'draw' ? null : room.game!.winner);
+    expect(store.hands.every((h) => h.playerCount === 3)).toBe(true);
+    expect(await store.stats(4)).toEqual([]);
+    expect((await store.stats(3))[0]).toMatchObject({ name: 'Trio', games: 1 });
+    await rooms.close();
   });
 
   it('records a finished game', async () => {
@@ -206,7 +345,7 @@ describe('saving from the room manager', () => {
     // Every hand Solo won the bid on was recorded; the bots' bids weren't.
     expect(store.hands.every((h) => h.bidder === 'Solo')).toBe(true);
     expect(store.hands.length).toBeGreaterThan(0);
-    const stats = await store.stats();
+    const stats = await store.stats(4);
     expect(stats).toHaveLength(1);
     expect(stats[0]).toMatchObject({
       name: 'Solo',

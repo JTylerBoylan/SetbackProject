@@ -8,38 +8,46 @@ import {
   trickValue,
 } from './cards.js';
 import { randomInt, seedRng, shuffle } from './rng.js';
-import { scoreHand } from './scoring.js';
+import { gameWinner, scoreHand } from './scoring.js';
 import {
   type Action,
   type ActionResult,
   type BidChoice,
   type GameEvent,
   type GameState,
+  type PlayerCount,
   type Seat,
   BIDS,
   HAND_SIZE,
-  SEATS,
   TRICKS_PER_HAND,
   bidValue,
+  dealSize,
   nextSeat,
+  seatsOf,
+  teamCount,
 } from './types.js';
 
 export interface NewGameOptions {
   seed: number;
   /** Force the first dealer (otherwise chosen at random). */
   dealer?: Seat;
+  /** 4 (two teams of two, the default) or 3 (everyone for themselves). */
+  players?: PlayerCount;
 }
 
 /** A fresh game, waiting for the first dealer to deal. */
-export function createGame({ seed, dealer }: NewGameOptions): GameState {
+export function createGame({ seed, dealer, players = 4 }: NewGameOptions): GameState {
+  if (players !== 3 && players !== 4) throw new Error('A game needs 3 or 4 players.');
   let rng = seedRng(seed);
   let firstDealer = dealer;
+  if (firstDealer !== undefined && firstDealer >= players) throw new Error('Invalid dealer.');
   if (firstDealer === undefined) {
-    const r = randomInt(rng, 4);
+    const r = randomInt(rng, players);
     rng = r.rng;
     firstDealer = r.value as Seat;
   }
   const base: GameState = {
+    players,
     rng,
     phase: 'dealing',
     handNumber: 0,
@@ -47,20 +55,28 @@ export function createGame({ seed, dealer }: NewGameOptions): GameState {
     turn: firstDealer,
     deck: [],
     discards: [],
-    hands: [[], [], [], []],
+    hands: emptyHands(players),
     kitty: [],
     bids: [],
     highBid: null,
     trump: null,
     trick: null,
     tricks: [],
-    scores: [0, 0],
+    scores: zeroScores(players),
     lastHand: null,
     winner: null,
     milked: false,
   };
   return startHand(base, firstDealer);
 }
+
+const emptyHands = (players: PlayerCount): Card[][] => seatsOf(players).map(() => []);
+const zeroScores = (players: PlayerCount): number[] =>
+  new Array<number>(teamCount(players)).fill(0);
+const emptyTrick = (leader: Seat, players: PlayerCount) => ({
+  leader,
+  cards: new Array<Card | null>(players).fill(null),
+});
 
 function startHand(state: GameState, dealer: Seat): GameState {
   const shuffled = shuffle(FULL_DECK, state.rng);
@@ -73,7 +89,7 @@ function startHand(state: GameState, dealer: Seat): GameState {
     turn: dealer,
     deck: shuffled.value,
     discards: [],
-    hands: [[], [], [], []],
+    hands: emptyHands(state.players),
     kitty: [],
     bids: [],
     highBid: null,
@@ -88,7 +104,7 @@ function startHand(state: GameState, dealer: Seat): GameState {
 /* Legal moves                                                         */
 /* ------------------------------------------------------------------ */
 
-/** How many trump cards the bidder must discard if `suit` is chosen. */
+/** How many trump cards must be discarded from this hand if `suit` is trump (keeping 6). */
 export function requiredDiscards(hand: readonly Card[], suit: Suit): number {
   return Math.max(0, hand.filter((c) => isTrump(c, suit)).length - HAND_SIZE);
 }
@@ -134,6 +150,8 @@ export interface LegalMoves {
   bids: BidChoice[];
   /** True when this seat must name trump (see requiredDiscards for each suit). */
   chooseTrump: boolean;
+  /** How many extra trump this seat must drop now (0 if none). */
+  discard: number;
   refill: boolean;
   cards: Card[];
   nextHand: boolean;
@@ -147,6 +165,10 @@ export function legalMoves(state: GameState, seat: Seat): LegalMoves {
     deal: state.phase === 'dealing' && isTurn,
     bids: legalBids(state, seat),
     chooseTrump: state.phase === 'trump' && isTurn,
+    discard:
+      state.phase === 'discard' && isTurn
+        ? requiredDiscards(state.hands[seat] ?? [], state.trump!)
+        : 0,
     refill: state.phase === 'refill' && isTurn,
     cards: legalCards(state, seat),
     nextHand: state.phase === 'handOver',
@@ -166,7 +188,7 @@ const ok = (state: GameState, events: GameEvent[]): ActionResult => ({ ok: true,
  * Returns the new state plus a list of events, or an error message if the action is illegal.
  */
 export function applyAction(state: GameState, action: Action): ActionResult {
-  if (!SEATS.includes(action.seat)) return fail('Invalid seat.');
+  if (!seatsOf(state.players).includes(action.seat)) return fail('Invalid seat.');
   switch (action.type) {
     case 'milk':
       return milk(state, action.seat);
@@ -176,6 +198,8 @@ export function applyAction(state: GameState, action: Action): ActionResult {
       return bid(state, action.seat, action.bid);
     case 'chooseTrump':
       return chooseTrump(state, action.seat, action.suit, action.discards);
+    case 'discard':
+      return discard(state, action.seat, action.cards);
     case 'refill':
       return refill(state, action.seat);
     case 'play':
@@ -206,13 +230,15 @@ function milk(state: GameState, seat: Seat): ActionResult {
 function deal(state: GameState, seat: Seat): ActionResult {
   const err = requireTurn(state, seat, 'dealing');
   if (err) return fail(err);
+  const { players } = state;
+  const size = dealSize(players);
   const deck = [...state.deck];
-  const hands: Card[][] = [[], [], [], []];
-  for (let round = 0; round < HAND_SIZE; round++) {
-    for (let i = 1; i <= 4; i++) hands[nextSeat(seat, i)]!.push(deck.shift()!);
+  const hands = emptyHands(players);
+  for (let round = 0; round < size; round++) {
+    for (let i = 1; i <= players; i++) hands[nextSeat(seat, players, i)]!.push(deck.shift()!);
   }
-  const kitty = deck.splice(0, HAND_SIZE);
-  return ok({ ...state, deck, hands, kitty, phase: 'bidding', turn: nextSeat(seat) }, [
+  const kitty = deck.splice(0, size);
+  return ok({ ...state, deck, hands, kitty, phase: 'bidding', turn: nextSeat(seat, players) }, [
     { type: 'dealt', seat },
   ]);
 }
@@ -227,8 +253,10 @@ function bid(state: GameState, seat: Seat, choice: BidChoice): ActionResult {
   const bids = [...state.bids, { seat, bid: choice }];
   const highBid = choice === 'pass' ? state.highBid : { seat, bid: choice };
   const events: GameEvent[] = [{ type: 'bid', seat, bid: choice }];
-  const biddingOver = choice === 'out' || bids.length === 4;
-  if (!biddingOver) return ok({ ...state, bids, highBid, turn: nextSeat(seat) }, events);
+  const biddingOver = choice === 'out' || bids.length === state.players;
+  if (!biddingOver) {
+    return ok({ ...state, bids, highBid, turn: nextSeat(seat, state.players) }, events);
+  }
 
   // Bidding is over: the high bidder picks up the kitty and names trump.
   const winner = highBid!;
@@ -265,10 +293,37 @@ function chooseTrump(state: GameState, seat: Seat, suit: Suit, discards: Card[])
     }
     return keep;
   });
-  return ok(
-    { ...state, trump: suit, hands, discards: discardPile, phase: 'refill', turn: state.dealer },
-    [{ type: 'trumpChosen', seat, suit }],
-  );
+  const next = { ...state, trump: suit, hands, discards: discardPile };
+  return ok(afterDiscards(next, seat), [{ type: 'trumpChosen', seat, suit }]);
+}
+
+/**
+ * Move on once a seat has its discards sorted: the next player (after `from`) still holding
+ * more than 6 trump must drop some; once nobody does, the dealer refills.
+ */
+function afterDiscards(state: GameState, from: Seat): GameState {
+  const bidder = state.highBid!.seat;
+  for (let s = nextSeat(from, state.players); s !== bidder; s = nextSeat(s, state.players)) {
+    if (requiredDiscards(state.hands[s]!, state.trump!) > 0) {
+      return { ...state, phase: 'discard', turn: s };
+    }
+  }
+  return { ...state, phase: 'refill', turn: state.dealer };
+}
+
+function discard(state: GameState, seat: Seat, cards: Card[]): ActionResult {
+  const err = requireTurn(state, seat, 'discard');
+  if (err) return fail(err);
+  const hand = state.hands[seat]!;
+  const needed = requiredDiscards(hand, state.trump!);
+  if (new Set(cards).size !== cards.length) return fail('Duplicate discards.');
+  if (cards.length !== needed) {
+    return fail(`You must drop exactly ${needed} trump card${needed === 1 ? '' : 's'}.`);
+  }
+  if (!cards.every((c) => hand.includes(c))) return fail(`You don't have that card.`);
+  const hands = state.hands.map((h, i) => (i === seat ? h.filter((c) => !cards.includes(c)) : h));
+  const next = { ...state, hands, discards: [...state.discards, ...cards] };
+  return ok(afterDiscards(next, seat), [{ type: 'discarded', seat, count: cards.length }]);
 }
 
 function refill(state: GameState, seat: Seat): ActionResult {
@@ -279,8 +334,8 @@ function refill(state: GameState, seat: Seat): ActionResult {
   let rng = state.rng;
   let reshuffledDiscards = false;
   const hands = state.hands.map((h) => [...h]);
-  for (let i = 1; i <= 4; i++) {
-    const hand = hands[nextSeat(seat, i)]!;
+  for (let i = 1; i <= state.players; i++) {
+    const hand = hands[nextSeat(seat, state.players, i)]!;
     while (hand.length < HAND_SIZE) {
       if (deck.length === 0) {
         // Extremely rare: not enough cards left. Shuffle the discards back in.
@@ -303,7 +358,7 @@ function refill(state: GameState, seat: Seat): ActionResult {
       hands,
       phase: 'playing',
       turn: bidder,
-      trick: { leader: bidder, cards: [null, null, null, null] },
+      trick: emptyTrick(bidder, state.players),
     },
     [{ type: 'refilled', seat, reshuffledDiscards }],
   );
@@ -328,14 +383,14 @@ function play(state: GameState, seat: Seat, card: Card): ActionResult {
   const events: GameEvent[] = [{ type: 'played', seat, card }];
 
   if (trick.cards.some((c) => c === null)) {
-    return ok({ ...state, hands, trick, turn: nextSeat(seat) }, events);
+    return ok({ ...state, hands, trick, turn: nextSeat(seat, state.players) }, events);
   }
 
   // Trick complete.
   const cards = trick.cards as Card[];
   const led = effectiveSuit(cards[trick.leader]!, trump);
   let winner = trick.leader;
-  for (const s of SEATS) {
+  for (const s of seatsOf(state.players)) {
     if (trickValue(cards[s]!, trump, led) > trickValue(cards[winner]!, trump, led)) winner = s;
   }
   const completed = { leader: trick.leader, winner, cards };
@@ -348,7 +403,7 @@ function play(state: GameState, seat: Seat, card: Card): ActionResult {
         ...state,
         hands,
         tricks,
-        trick: { leader: winner, cards: [null, null, null, null] },
+        trick: emptyTrick(winner, state.players),
         turn: winner,
       },
       events,
@@ -357,6 +412,7 @@ function play(state: GameState, seat: Seat, card: Card): ActionResult {
 
   // Hand complete: score it.
   const result = scoreHand({
+    players: state.players,
     handNumber: state.handNumber,
     dealer: state.dealer,
     bidder: state.highBid!.seat,
@@ -366,7 +422,12 @@ function play(state: GameState, seat: Seat, card: Card): ActionResult {
     scores: state.scores,
   });
   events.push({ type: 'handScored', result });
-  const winnerTeam = gameWinner(result.scoresAfter, state.dealer);
+  const winnerTeam = gameWinner(
+    result.scoresAfter,
+    state.dealer,
+    state.highBid!.seat,
+    state.players,
+  );
   const next: GameState = {
     ...state,
     hands,
@@ -378,22 +439,14 @@ function play(state: GameState, seat: Seat, card: Card): ActionResult {
     phase: winnerTeam === null ? 'handOver' : 'gameOver',
     winner: winnerTeam,
   };
-  if (winnerTeam !== null) events.push({ type: 'gameWon', team: winnerTeam });
+  if (winnerTeam === 'draw') events.push({ type: 'gameDrawn' });
+  else if (winnerTeam !== null) events.push({ type: 'gameWon', team: winnerTeam });
   return ok(next, events);
-}
-
-/** First to 21 wins; if both teams reach 21 on the same hand, the dealer's team goes out. */
-export function gameWinner(scores: [number, number], dealer: Seat): 0 | 1 | null {
-  const [a, b] = [scores[0] >= 21, scores[1] >= 21];
-  if (a && b) return (dealer % 2) as 0 | 1;
-  if (a) return 0;
-  if (b) return 1;
-  return null;
 }
 
 function nextHand(state: GameState): ActionResult {
   if (state.phase !== 'handOver') return fail(`You can't do that right now.`);
-  const dealer = nextSeat(state.dealer);
+  const dealer = nextSeat(state.dealer, state.players);
   return ok(startHand(state, dealer), [
     { type: 'handStarted', dealer, handNumber: state.handNumber + 1 },
   ]);
@@ -401,10 +454,17 @@ function nextHand(state: GameState): ActionResult {
 
 function newGame(state: GameState): ActionResult {
   if (state.phase !== 'gameOver') return fail(`The game isn't over yet.`);
-  const r = randomInt(state.rng, 4);
+  const r = randomInt(state.rng, state.players);
   const dealer = r.value as Seat;
   const fresh = startHand(
-    { ...state, rng: r.rng, scores: [0, 0], winner: null, lastHand: null, handNumber: 0 },
+    {
+      ...state,
+      rng: r.rng,
+      scores: zeroScores(state.players),
+      winner: null,
+      lastHand: null,
+      handNumber: 0,
+    },
     dealer,
   );
   return ok(fresh, [{ type: 'handStarted', dealer, handNumber: 1 }]);

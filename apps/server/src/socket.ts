@@ -11,6 +11,7 @@ import {
   joinRoomSchema,
   reactionSchema,
   seatRequestSchema,
+  setPlayersSchema,
 } from '@setback/protocol';
 import type { Result, Room } from './room.js';
 import type { RoomManager } from './rooms.js';
@@ -200,6 +201,10 @@ export function attachSocketHandlers(
     on('room:removeBot', (req: unknown) => {
       const p = parse(seatRequestSchema, req);
       return p.ok ? inRoom((room) => room.removeBot(p.value.seat))() : p;
+    });
+    on('room:setPlayers', (req: unknown) => {
+      const p = parse(setPlayersSchema, req);
+      return p.ok ? inRoom((room) => room.setPlayers(p.value.players))() : p;
     });
     on(
       'room:start',

@@ -149,3 +149,40 @@ test('stats load on their own page', async ({ page }) => {
   await page.getByRole('button', { name: 'Back' }).click();
   await expect(page.getByRole('button', { name: 'Start a new game' })).toBeVisible();
 });
+
+test('a 3-player game against two bots, start to finish', async ({ page }) => {
+  await createGame(page, 'Solo Sam');
+  await page.getByRole('radio', { name: '3 players · solo' }).click();
+  await expect(page.getByTestId('seat-3')).toHaveCount(0);
+  await addBots(page, [1, 2]);
+  await page.getByRole('button', { name: 'Start game' }).click();
+
+  // Three scores, one per player, starting at 0.
+  const scores = page.getByTestId('scores');
+  await expect(scores).toContainText('You');
+  expect((await scores.innerText()).match(/-?\d+/g)).toEqual(['0', '0', '0']);
+  await expect(page.getByTestId('seat-3')).toHaveCount(0);
+
+  // The deal gives everyone 8 cards.
+  await autoplay(
+    page,
+    async () => (await page.getByTestId('hand').locator('[data-card]').count()) >= 8,
+  );
+
+  const gameOver = () => page.getByRole('button', { name: 'Play again' }).isVisible();
+  await autoplay(page, gameOver, { bidHigh: true });
+  await expect(page.getByTestId('hand-summary')).toContainText(/wins|win!|draw/);
+
+  // The game counts toward the 3-player stats only.
+  await page.getByRole('button', { name: "See everyone's stats" }).click();
+  await expect(page.getByRole('tab', { name: '3-player games' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page.getByTestId('stats-row').filter({ hasText: 'Solo Sam' })).toContainText(
+    '1 game',
+  );
+  await page.getByRole('tab', { name: '4-player games' }).click();
+  await expect(page.getByText('Loading…')).toBeHidden();
+  await expect(page.getByTestId('stats-row').filter({ hasText: 'Solo Sam' })).toHaveCount(0);
+});

@@ -65,6 +65,7 @@ describe('awarding points (trump = spades)', () => {
   it('a whole hand gives a Game tie to the bidders even when the other team dealt', () => {
     const tricks = [won(0, ['TS', '2H', '3H', '4H']), won(1, ['TC', '5H', '6H', '7H'])];
     const r = scoreHand({
+      players: 4,
       handNumber: 1,
       dealer: 1,
       bidder: 0,
@@ -103,13 +104,13 @@ describe('applying the score', () => {
 
 describe('winning the game', () => {
   it('first to 21 wins', () => {
-    expect(gameWinner([21, 3], 1)).toBe(0);
-    expect(gameWinner([20, 22], 0)).toBe(1);
-    expect(gameWinner([20, 20], 0)).toBeNull();
+    expect(gameWinner([21, 3], 1, 1)).toBe(0);
+    expect(gameWinner([20, 22], 0, 0)).toBe(1);
+    expect(gameWinner([20, 20], 0, 0)).toBeNull();
   });
 
   it('dealer goes out when both teams reach 21, even with fewer points', () => {
-    expect(gameWinner([21, 25], 0)).toBe(0);
-    expect(gameWinner([25, 21], 3)).toBe(1);
+    expect(gameWinner([21, 25], 0, 0)).toBe(0);
+    expect(gameWinner([25, 21], 3, 3)).toBe(1);
   });
 });

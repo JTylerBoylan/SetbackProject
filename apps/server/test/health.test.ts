@@ -26,7 +26,9 @@ describe('server', () => {
     const res = await app.fastify.inject({ method: 'GET', url: '/api/stats' });
     expect(res.statusCode).toBe(200);
     expect(res.headers['cache-control']).toBe('no-store');
-    expect(res.json()).toEqual({ players: [] });
+    expect(res.json()).toEqual({ playerCount: 4, players: [] });
+    const three = await app.fastify.inject({ method: 'GET', url: '/api/stats?players=3' });
+    expect(three.json()).toEqual({ playerCount: 3, players: [] });
   });
 
   it('accepts socket connections', async () => {

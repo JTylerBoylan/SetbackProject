@@ -31,8 +31,13 @@ export function Panel({ children, className = '' }: { children: ReactNode; class
 }
 
 /** Team colors: seats 0 & 2 are red, seats 1 & 3 are blue. */
-export const TEAM_TEXT = ['text-red-300', 'text-sky-300'] as const;
-export const TEAM_BG = ['bg-red-500/25 ring-red-400/60', 'bg-sky-500/25 ring-sky-400/60'] as const;
+/** Colours by team (with 3 players, by seat). */
+export const TEAM_TEXT = ['text-red-300', 'text-sky-300', 'text-amber-300'] as const;
+export const TEAM_BG = [
+  'bg-red-500/25 ring-red-400/60',
+  'bg-sky-500/25 ring-sky-400/60',
+  'bg-amber-500/25 ring-amber-400/60',
+] as const;
 
 export function Dot({ on }: { on: boolean }) {
   return (

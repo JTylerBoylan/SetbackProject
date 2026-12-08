@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { type Seat, SEATS } from '@setback/engine';
+import { type Seat, seatsOf } from '@setback/engine';
 import type { RoomView } from '@setback/protocol';
 import { Button, Dot, Panel, TEAM_BG, TEAM_TEXT } from '../components/ui';
 import { roomUrl } from '../lib/router';
-import { type Position, positionOf } from '../lib/text';
+import { type Position, positionOf, seatTeam } from '../lib/text';
 import { useStore } from '../store';
 
 const GRID: Record<Position, string> = {
@@ -12,9 +12,16 @@ const GRID: Record<Position, string> = {
   right: 'col-start-3 row-start-2',
   bottom: 'col-start-2 row-start-3',
 };
+/** With 3 players nobody sits across, so drop the top row. */
+const GRID_3: Record<Position, string> = {
+  top: 'hidden',
+  left: 'col-start-1 row-start-1',
+  right: 'col-start-3 row-start-1',
+  bottom: 'col-start-2 row-start-2',
+};
 
 export function Lobby({ room }: { room: RoomView }) {
-  const { sit, stand, addBot, removeBot, start, leaveRoom } = useStore();
+  const { sit, stand, addBot, removeBot, setPlayers, start, leaveRoom } = useStore();
   const [copied, setCopied] = useState(false);
   const me = room.you.seat;
   const full = room.seats.every((s) => s !== null);
@@ -58,16 +65,41 @@ export function Lobby({ room }: { room: RoomView }) {
         </Button>
       </Panel>
 
-      <section aria-label="Seats" className="grid grid-cols-3 grid-rows-3 gap-2">
-        <div className="col-start-2 row-start-2 flex items-center justify-center rounded-full bg-green-700/60 text-center text-xs text-green-100 ring-4 ring-amber-900/60">
-          Partners sit across
+      <div
+        role="radiogroup"
+        aria-label="Number of players"
+        className="grid grid-cols-2 gap-1 rounded-xl bg-black/20 p-1"
+      >
+        {([4, 3] as const).map((n) => (
+          <button
+            key={n}
+            role="radio"
+            aria-checked={room.players === n}
+            onClick={() => void setPlayers(n)}
+            className={`rounded-lg py-1.5 text-sm font-semibold transition ${
+              room.players === n ? 'bg-white text-green-950' : 'text-green-100 hover:bg-white/10'
+            }`}
+          >
+            {n === 4 ? '4 players · teams' : '3 players · solo'}
+          </button>
+        ))}
+      </div>
+
+      <section
+        aria-label="Seats"
+        className={`grid grid-cols-3 gap-2 ${room.players === 3 ? 'grid-rows-2' : 'grid-rows-3'}`}
+      >
+        <div
+          className={`col-start-2 ${room.players === 3 ? 'row-start-1' : 'row-start-2'} flex items-center justify-center rounded-full bg-green-700/60 text-center text-xs text-green-100 ring-4 ring-amber-900/60`}
+        >
+          {room.players === 3 ? 'Everyone for themselves' : 'Partners sit across'}
         </div>
-        {SEATS.map((seat) => (
+        {seatsOf(room.players).map((seat) => (
           <SeatBox
             key={seat}
             seat={seat}
             room={room}
-            className={GRID[positionOf(seat, me)]}
+            className={(room.players === 3 ? GRID_3 : GRID)[positionOf(seat, me, room.players)]}
             onSit={() => void sit(seat)}
             onBot={() => void addBot(seat)}
             onRemoveBot={() => void removeBot(seat)}
@@ -111,7 +143,7 @@ function SeatBox({
   onRemoveBot: () => void;
 }) {
   const o = room.seats[seat] ?? null;
-  const team = (seat % 2) as 0 | 1;
+  const team = seatTeam(room, seat);
   const isMe = room.you.seat === seat;
   return (
     <div
@@ -119,7 +151,7 @@ function SeatBox({
       className={`${className} flex min-h-20 flex-col items-center justify-center gap-1 rounded-xl p-2 text-center ring-2 ${TEAM_BG[team]}`}
     >
       <span className={`text-[10px] font-bold tracking-wider uppercase ${TEAM_TEXT[team]}`}>
-        {team === 0 ? 'Red team' : 'Blue team'}
+        {room.players === 3 ? `Player ${seat + 1}` : team === 0 ? 'Red team' : 'Blue team'}
       </span>
       {o === null ? (
         <div className="flex flex-col gap-1">

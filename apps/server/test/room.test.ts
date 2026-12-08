@@ -172,3 +172,51 @@ describe('snapshots', () => {
     expect(restored.memberByToken(members[1]!.token)?.id).toBe(members[1]!.id);
   });
 });
+
+describe('3-player rooms', () => {
+  it('switching to 3 players frees seat 4; a person there starts watching', () => {
+    const { room, members } = lobby();
+    expect(room.setPlayers(3).ok).toBe(true);
+    expect(room.seats).toHaveLength(3);
+    expect(room.seatOf(members[3]!.id)).toBeNull();
+    const view = room.viewFor(members[3]!.id);
+    expect(view.players).toBe(3);
+    expect(view.spectators.map((s) => s.name)).toEqual(['Tyler']);
+    // Seat 4 no longer exists.
+    expect(room.addBot(3)).toEqual({ ok: false, error: 'There is no such seat.' });
+    expect(room.sit(members[3]!.id, 3)).toEqual({ ok: false, error: 'There is no such seat.' });
+    // Back to 4: the seat is free again.
+    expect(room.setPlayers(4).ok).toBe(true);
+    expect(room.seats).toEqual([...room.seats.slice(0, 3), null]);
+    expect(room.sit(members[3]!.id, 3).ok).toBe(true);
+  });
+
+  it('a new joiner never lands in seat 4 of a 3-player room', () => {
+    const { room } = lobby(['A', 'B', 'C']);
+    room.setPlayers(3);
+    const d = room.join('D', undefined, T);
+    expect(room.seatOf(d.id)).toBeNull();
+  });
+
+  it('starts a 3-player game once three seats are filled', () => {
+    const { room, members } = lobby(['A', 'B']);
+    room.setPlayers(3);
+    expect(room.start(1)).toEqual({ ok: false, error: 'All three seats must be filled.' });
+    room.addBot(2);
+    expect(room.start(1).ok).toBe(true);
+    expect(room.game!.players).toBe(3);
+    expect(room.viewFor(members[0]!.id).game!.hand).toHaveLength(0); // waiting for the deal
+    expect(room.setPlayers(4).ok).toBe(false);
+  });
+
+  it('rooms saved before 3-player games existed restore as 4-player rooms', () => {
+    const { room } = lobby();
+    room.start(9);
+    const old = JSON.parse(JSON.stringify(room.snapshot()));
+    delete old.players;
+    delete old.game.players;
+    const restored = Room.restore(old);
+    expect(restored.players).toBe(4);
+    expect(restored.game!.players).toBe(4);
+  });
+});

@@ -2,10 +2,13 @@ import {
   type BidChoice,
   type Card,
   type GameEvent,
+  type PlayerCount,
   type PointName,
   type Seat,
   type Suit,
+  type Team,
   SUIT_NAMES,
+  teamOf,
   isJoker,
   rankOf,
   suitOf,
@@ -49,11 +52,32 @@ export const POINT_LABELS: Record<PointName, string> = {
 /**
  * Where a seat sits on screen, relative to me (spectators look from seat 0).
  * Seats go clockwise: me at the bottom, then left, partner at the top, then right.
+ * With 3 players there is no one across: me at the bottom, then left, then right.
  */
 export type Position = 'bottom' | 'left' | 'top' | 'right';
-const POSITIONS: Position[] = ['bottom', 'left', 'top', 'right'];
-export function positionOf(seat: Seat, viewer: Seat | null): Position {
-  return POSITIONS[(seat - (viewer ?? 0) + 4) % 4]!;
+const POSITIONS: Record<PlayerCount, Position[]> = {
+  4: ['bottom', 'left', 'top', 'right'],
+  3: ['bottom', 'left', 'right'],
+};
+export function positionOf(seat: Seat, viewer: Seat | null, players: PlayerCount = 4): Position {
+  return POSITIONS[players][(seat - (viewer ?? 0) + players) % players]!;
+}
+
+export const seatTeam = (room: RoomView, seat: Seat): Team => teamOf(seat, room.players);
+
+/** The viewer's team (with 3 players, their own seat); null for spectators. */
+export function myTeam(room: RoomView): Team | null {
+  return room.you.seat === null ? null : seatTeam(room, room.you.seat);
+}
+
+/** Teams in display order: mine first, then clockwise. */
+export function teamOrder(room: RoomView): Team[] {
+  const me = room.you.seat;
+  if (room.players === 3) {
+    const start = me ?? 0;
+    return [0, 1, 2].map((i) => ((start + i) % 3) as Team);
+  }
+  return me !== null && me % 2 === 1 ? [1, 0] : [0, 1];
 }
 
 export function seatName(room: RoomView, seat: Seat): string {
@@ -62,8 +86,9 @@ export function seatName(room: RoomView, seat: Seat): string {
   return seat === room.you.seat ? 'You' : o.name;
 }
 
-/** "Us"/"Them" for players, team names for spectators. */
-export function teamName(room: RoomView, team: 0 | 1): string {
+/** "Us"/"Them" for players, team names for spectators. With 3 players, the player's name. */
+export function teamName(room: RoomView, team: Team): string {
+  if (room.players === 3) return seatName(room, team as Seat);
   const me = room.you.seat;
   if (me !== null) return me % 2 === team ? 'Us' : 'Them';
   const names = [team, team + 2].map((s) => room.seats[s]?.name ?? '?');
@@ -98,13 +123,25 @@ export function describeEvent(e: GameEvent, room: RoomView): string {
       const r = e.result;
       const bidder = n(r.bidder);
       return r.made
-        ? `${bidder} made the bid (${r.points[r.bidder % 2]} points).`
+        ? `${bidder} made the bid (${r.points[seatTeam(room, r.bidder)]} points).`
         : `${bidder} got set back!`;
     }
+    case 'discarded':
+      return `${n(e.seat)} dropped ${e.count} extra trump.`;
     case 'gameWon':
-      if (room.you.seat === null) return `${teamName(room, e.team)} win the game!`;
-      return room.you.seat % 2 === e.team ? 'We win the game!' : 'They win the game.';
+      return winLine(room, e.team);
+    case 'gameDrawn':
+      return 'The game ends in a draw.';
   }
+}
+
+function winLine(room: RoomView, team: Team): string {
+  const mine = myTeam(room);
+  if (room.players === 3) {
+    return team === mine ? 'You win the game!' : `${teamName(room, team)} wins the game.`;
+  }
+  if (mine === null) return `${teamName(room, team)} win the game!`;
+  return mine === team ? 'We win the game!' : 'They win the game.';
 }
 
 /** What's happening right now, from the viewer's point of view. */
@@ -123,6 +160,10 @@ export function statusLine(room: RoomView): string {
       return mine ? 'Your bid.' : `${who} is bidding…`;
     case 'trump':
       return mine ? 'You won the bid! Name trump.' : `${who} is choosing trump…`;
+    case 'discard': {
+      const n = g.legal?.discard ?? 0;
+      return mine ? `Too many trump! Drop ${n} to keep 6.` : `${who} is dropping extra trump…`;
+    }
     case 'refill':
       return mine ? 'Deal the rest of the cards.' : `${who} is dealing the rest…`;
     case 'playing': {

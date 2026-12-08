@@ -1,8 +1,8 @@
 import { randomInt } from 'node:crypto';
-import type { GameEvent, HandResult } from '@setback/engine';
+import type { GameEvent, HandResult, Team } from '@setback/engine';
 import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from '@setback/protocol';
 import { type Member, type RoomSnapshot, Room } from './room.js';
-import { type RoomStore, MemoryStore } from './store.js';
+import { type GameRecord, type RoomStore, MemoryStore } from './store.js';
 
 export interface RoomManagerOptions {
   /** Delay before a bot moves, so people can follow along. 0 in tests. */
@@ -109,6 +109,7 @@ export class RoomManager {
     for (const e of events) {
       if (e.type === 'handScored') this.recordHand(room, e.result);
       if (e.type === 'gameWon') this.recordGame(room, e.team);
+      if (e.type === 'gameDrawn') this.recordGame(room, null);
     }
     this.onUpdate(room, events);
     this.scheduleBot(room);
@@ -168,6 +169,7 @@ export class RoomManager {
     this.store
       .recordHand({
         roomCode: room.code,
+        playerCount: room.players,
         playedAt: this.now(),
         handNumber: result.handNumber,
         bidder: name,
@@ -179,10 +181,11 @@ export class RoomManager {
       });
   }
 
-  private recordGame(room: Room, winner: 0 | 1): void {
+  private recordGame(room: Room, winner: Team | null): void {
     const g = room.game!;
-    const record = {
+    const record: GameRecord = {
       roomCode: room.code,
+      playerCount: room.players,
       finishedAt: this.now(),
       winner,
       scores: g.scores,
